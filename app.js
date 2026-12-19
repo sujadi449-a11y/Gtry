@@ -210,6 +210,7 @@
     if (r.auth && !S.session) { location.hash = '#/login'; return; }
     if (r.admin && !isAdmin()) { location.hash = '#/'; return; }
     if (S.route === 'login' && S.session) { location.hash = '#/'; return; }
+    document.body.classList.toggle('bare', !!r.bare);
     if (r.bare) { $('hdr').classList.add('hide'); $('nav').classList.add('hide'); }
     else { header(r); nav(r.nav); drawer(); }
     const v = $('view');
@@ -363,39 +364,78 @@
       </div>`;
   }
 
+  // harga & bonus top up (sama persis dengan hitungan di database)
+  function coinQuote(set, c) {
+    c = Math.floor(Number(c) || 0);
+    const pk = arr(set.packages).find((p) => Number(p.coin) === c && Number(p.price) > 0);
+    const per = Number(set.coin_price) || 0, min = Math.max(1, Number(set.coin_min) || 1), max = Number(set.coin_max) || 0;
+    const be = Number(set.bonus_every) || 0, ba = Number(set.bonus_amount) || 0;
+    const bonus = be > 0 && ba > 0 ? Math.floor(c / be) * ba : 0;
+    if (c < 1) return { c, bonus: 0, price: 0, err: 'Isi jumlah coin dulu' };
+    if (pk) return { c, bonus, price: Number(pk.price), pkg: true };
+    if (per <= 0) return { c, bonus, price: 0, err: 'Pilih salah satu paket' };
+    if (c < min) return { c, bonus, price: 0, err: `Minimal beli ${nf(min)} coin` };
+    if (max > 0 && c > max) return { c, bonus, price: 0, err: `Maksimal ${nf(max)} coin sekali order` };
+    return { c, bonus, price: c * per };
+  }
+
   async function viewTopUp(v) {
     const set = await settings();
-    const pk = arr(set.packages).filter((p) => Number(p.coin) > 0);
+    const pk = arr(set.packages).filter((p) => Number(p.coin) > 0 && Number(p.price) > 0);
     if (!S.profile?.game_user_id) { v.innerHTML = needLink('top up coin'); return; }
-    let sel = Math.min(2, pk.length - 1), order = null;
-    const draw = () => {
-      const p = pk[sel];
-      v.innerHTML = `
-        <div><h1 class="h1">Top Up Coin GTRY</h1><p class="sub">Bayar pakai QRIS, coin dikirim ke inventory GrowID kamu.</p></div>
-        <section class="card"><div class="ch"><span style="display:flex;align-items:center;color:var(--ink)"><i class="num">1</i><b>Pilih Paket</b></span></div>
-          <div class="cb grid2">${pk.map((x, i) => `<button class="pk${i === sel ? ' on' : ''}" data-act="pickPack" data-i="${i}" ${order ? 'disabled' : ''}><img src="${COIN}" alt=""><span><b>${nf(x.coin)}</b><small>${Number(x.price) > 0 ? rp(x.price) : 'Belum ada harga'}</small></span></button>`).join('') || '<p class="empty">Admin belum mengisi paket.</p>'}</div></section>
-        ${p ? `<section class="card"><div class="ch"><span style="display:flex;align-items:center;color:var(--ink)"><i class="num">2</i><b>Ringkasan</b></span></div>
-          <dl class="dl cb" style="padding-top:4px;padding-bottom:6px">
-            <div><dt>Kode order</dt><dd style="font-family:'Courier New',monospace">${order ? esc(order.code) : '-'}</dd></div>
-            <div><dt>GrowID</dt><dd>${esc(S.profile.growid)}</dd></div>
-            <div><dt>Jumlah</dt><dd style="display:flex;align-items:center;gap:6px;justify-content:flex-end"><img src="${COIN}" alt="" style="width:20px;height:20px">${nf(p.coin)} Coin</dd></div>
-            <div><dt>Total bayar</dt><dd style="font:800 18px Sora,sans-serif">${rp(p.price)}</dd></div></dl></section>
-        <section class="card"><div class="ch"><span style="display:flex;align-items:center;color:var(--ink)"><i class="num">3</i><b>Bayar</b></span></div>
-          <div class="cb" id="payBox" style="display:flex;flex-direction:column;gap:14px;align-items:center">
-            <p style="margin:0;color:#b8c1c6;font-size:14px;text-align:center">QRIS dibuat setelah kamu menekan Bayar.</p>
-            ${Number(p.price) > 0 ? `<button class="btn big" data-act="pay">Bayar ${rp(p.price)}</button>` : `<button class="btn big gr" disabled>Harga belum diatur admin</button>`}</div></section>` : ''}`;
+    const per = Number(set.coin_price) || 0, custom = per > 0;
+    const be = Number(set.bonus_every) || 0, ba = Number(set.bonus_amount) || 0;
+    let amt = pk.length ? Number(pk[Math.min(2, pk.length - 1)].coin) : Math.max(10, Number(set.coin_min) || 1), order = null;
+    const sum = () => {
+      const q = coinQuote(set, amt);
+      $('tuBonus').innerHTML = q.bonus > 0 ? `<span class="bonus">🎁 +${nf(q.bonus)} bonus</span>` : '';
+      $('tuSum').innerHTML = `
+        <div><dt>Kode order</dt><dd style="font-family:'Courier New',monospace">${order ? esc(order.code) : '-'}</dd></div>
+        <div><dt>GrowID</dt><dd>${esc(S.profile.growid)}</dd></div>
+        <div><dt>Beli</dt><dd class="cn"><img src="${COIN}" alt="">${nf(q.c)} Coin</dd></div>
+        ${q.bonus > 0 ? `<div><dt>Bonus</dt><dd style="color:#3ccf7c;font-weight:800">+${nf(q.bonus)} Coin</dd></div>
+        <div><dt>Total diterima</dt><dd class="cn" style="font-weight:800"><img src="${COIN}" alt="">${nf(q.c + q.bonus)} Coin</dd></div>` : ''}
+        <div><dt>Total bayar</dt><dd style="font:800 20px Sora,sans-serif">${q.err ? '-' : rp(q.price)}</dd></div>`;
+      v.querySelectorAll('[data-act="pickPack"]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === q.c));
+      if (!order) {
+        $('payBox').innerHTML = `<p style="margin:0;color:#b8c1c6;font-size:14px;text-align:center">QRIS dibuat setelah kamu menekan Bayar.</p>
+          ${q.err ? `<button class="btn big gr" disabled>${esc(q.err)}</button>` : `<button class="btn big" data-act="pay">Bayar ${rp(q.price)}</button>`}`;
+      }
     };
-    draw();
+    v.innerHTML = `
+      <div><h1 class="h1">Top Up Coin GTRY</h1><p class="sub">Bayar pakai QRIS, coin dikirim ke inventory GrowID kamu.</p></div>
+      ${be > 0 && ba > 0 ? `<div class="promo"><i>🎁</i><span><b>Promo bonus!</b> Tiap beli ${nf(be)} coin dapat <b>${nf(ba)} coin gratis</b>.</span></div>` : ''}
+      <section class="card"><div class="ch"><span style="display:flex;align-items:center;color:var(--ink)"><i class="num">1</i><b>${custom ? 'Jumlah Coin' : 'Pilih Paket'}</b></span>${custom ? `<span>${rp(per)} / coin</span>` : ''}</div>
+        <div class="cb" style="display:flex;flex-direction:column;gap:14px">
+          ${custom ? `<div class="amt">
+              <button class="ib" data-act="step" data-d="-1" aria-label="Kurangi">−</button>
+              <label class="amt-in"><img src="${COIN}" alt=""><input id="tuAmt" type="number" inputmode="numeric" min="1" value="${amt}" aria-label="Jumlah coin"><span>Coin</span></label>
+              <button class="ib" data-act="step" data-d="1" aria-label="Tambah">+</button></div>
+            <div id="tuBonus" style="text-align:center;min-height:24px"></div>` : '<div id="tuBonus" class="hide"></div>'}
+          ${pk.length ? `${custom ? '<p class="note" style="margin:0">Atau pilih cepat:</p>' : ''}<div class="grid2">${pk.map((x) => `<button class="pk" data-act="pickPack" data-c="${x.coin}"><img src="${COIN}" alt=""><span><b>${nf(x.coin)}</b><small>${rp(x.price)}</small></span></button>`).join('')}</div>`
+            : custom ? '' : '<p class="empty">Admin belum mengisi paket.</p>'}
+        </div></section>
+      <section class="card"><div class="ch"><span style="display:flex;align-items:center;color:var(--ink)"><i class="num">2</i><b>Ringkasan</b></span></div>
+        <dl class="dl cb" id="tuSum" style="padding-top:4px;padding-bottom:6px"></dl></section>
+      <section class="card"><div class="ch"><span style="display:flex;align-items:center;color:var(--ink)"><i class="num">3</i><b>Bayar</b></span></div>
+        <div class="cb" id="payBox" style="display:flex;flex-direction:column;gap:14px;align-items:center"></div></section>`;
+    sum();
+    const inp = $('tuAmt');
+    if (inp) inp.oninput = () => { amt = Math.max(0, Math.floor(Number(inp.value) || 0)); sum(); };
     v.onclick = async (e) => {
-      const b = e.target.closest('[data-act]'); if (!b) return;
-      if (b.dataset.act === 'pickPack') { sel = +b.dataset.i; draw(); }
+      const b = e.target.closest('[data-act]'); if (!b || order) return;
+      if (b.dataset.act === 'pickPack') { amt = Number(b.dataset.c); if (inp) inp.value = amt; sum(); }
+      if (b.dataset.act === 'step') { const st = be > 0 ? be : 1; amt = Math.max(0, amt + Number(b.dataset.d) * st); if (inp) inp.value = amt; sum(); }
       if (b.dataset.act === 'pay') {
-        if (!(Number(pk[sel].price) > 0)) return toast('Harga paket ini belum diatur admin', true);
+        const q = coinQuote(set, amt); if (q.err) return toast(q.err, true);
         const box = $('payBox');
         box.innerHTML = `<div role="status" style="padding:26px 0 20px;display:flex;flex-direction:column;align-items:center;gap:16px"><div class="spin"><i></i><img src="${COIN}" alt=""></div><b style="font:700 16px Sora,sans-serif">Menyiapkan QRIS…</b><span class="note" style="margin-top:-10px">Tunggu sebentar ya</span></div>`;
         try {
-          const [o] = await Promise.all([API.createOrder(Number(pk[sel].coin)), sleep(1800)]);
-          order = o; draw();
+          const [o] = await Promise.all([API.createOrder(q.c), sleep(1800)]);
+          order = o; if (inp) inp.disabled = true;
+          v.querySelectorAll('[data-act="pickPack"],[data-act="step"]').forEach((x) => (x.disabled = true));
+          const bonus = Number(o.bonus) || 0;
+          sum();
           const when = new Date(o.created_at || Date.now()).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
           const text = [
             '*🧾 KONFIRMASI TOP UP GTRY*',
@@ -403,6 +443,7 @@
             `▸ Kode Order : *${o.code}*`,
             `▸ GrowID : *${o.growid}*`,
             `▸ Jumlah : *${nf(o.coins)} Coin GTRY*`,
+            ...(bonus > 0 ? [`▸ Bonus : *+${nf(bonus)} Coin*`, `▸ Total Diterima : *${nf(Number(o.coins) + bonus)} Coin*`] : []),
             `▸ Total Bayar : *${rp(o.price)}*`,
             '▸ Metode : QRIS',
             `▸ Waktu : ${when} WIB`,
@@ -418,7 +459,7 @@
             <a class="btn g big" href="${waLink(set.wa_number, text)}" target="_blank" rel="noopener">${ic('wa', '#fff', 20)} Konfirmasi via WhatsApp</a>
             <div class="bar w100" style="border-color:rgba(255,176,46,.3);background:rgba(255,176,46,.08);color:#ffcf7a">${ic('clock')}<span>Status: menunggu konfirmasi admin. Coin masuk otomatis saat kamu online.</span></div>
             <a href="#/profil" style="color:var(--mute);font-size:13px">Lihat riwayat di Akun</a></div>`;
-        } catch (err) { toast(err.message, true); draw(); }
+        } catch (err) { toast(err.message, true); order = null; sum(); }
       }
     };
   }
@@ -578,7 +619,7 @@
     const hrs = st ? Math.floor(Number(st.playtime || 0) / 3600) : 0;
     const dcName = dc ? (dc.identity_data?.full_name || dc.identity_data?.name || dc.identity_data?.user_name || 'Discord') : '';
     const status = (s) => ({ pending: ['Menunggu', '#ffb02e'], approved: ['Disetujui', '#7fd8ff'], processing: ['Dikirim…', '#7fd8ff'], delivered: ['Selesai', '#3ccf7c'], rejected: ['Ditolak', '#ff6b6b'], failed: ['Gagal', '#ff6b6b'], showcase: ['Streamer', '#d4b5ff'] }[s] || [s, '#c9d1d5']);
-    const hist = [...arr(orders).map((o) => ({ t: o.created_at, a: `Top up ${nf(o.coins)} coin`, b: o.code, s: o.status, n: o.note })),
+    const hist = [...arr(orders).map((o) => ({ t: o.created_at, a: `Top up ${nf(o.coins)} coin${Number(o.bonus) > 0 ? ' + ' + nf(o.bonus) + ' bonus' : ''}`, b: o.code, s: o.status, n: o.note })),
                   ...arr(buys).map((o) => ({ t: o.created_at, a: `Beli ${o.item_name}`, b: nf(o.price) + ' coin', s: o.status, n: o.note }))]
       .sort((x, y) => new Date(y.t) - new Date(x.t)).slice(0, 10);
     v.innerHTML = `
@@ -1209,7 +1250,7 @@
       <div class="row" style="gap:6px;flex-wrap:wrap">${[['pending', 'Menunggu'], ['proses', 'Diproses'], ['selesai', 'Selesai'], ['ditolak', 'Ditolak']].map(([k, l]) => `<button class="btn s ${k === f ? '' : 'gr'}" data-act="go" data-href="#/admin?tab=order&f=${k}">${l}</button>`).join('')}</div>
       ${arr(orders).map((o) => `<article class="card pad" style="display:flex;flex-direction:column;gap:8px">
         <div class="row" style="justify-content:space-between"><b style="font:700 14px 'Courier New',monospace">${esc(o.code)}</b>${pill(o.status)}</div>
-        <p style="margin:0;font-size:14px"><b>${esc(o.growid)}</b> · ${nf(o.coins)} Coin · ${rp(o.price)}</p>
+        <p style="margin:0;font-size:14px"><b>${esc(o.growid)}</b> · ${nf(o.coins)} Coin${Number(o.bonus) > 0 ? ` <span style="color:#3ccf7c">+${nf(o.bonus)} bonus</span>` : ''} · ${rp(o.price)}</p>
         <p class="note">${fmtDate(o.created_at)}${o.note ? ' · ' + esc(o.note) : ''}</p>
         ${wa(o.user_id) ? `<a href="${waLink(wa(o.user_id), 'Halo ' + o.growid + ', soal top up ' + o.code + ' di GTRY')}" target="_blank" rel="noopener" style="color:var(--ok);font-size:13px;font-weight:600">${ic('wa', '#3ccf7c', 14)} Chat ${esc(wa(o.user_id))}</a>` : ''}
         ${o.status === 'pending' ? `<div class="row"><button class="btn g" style="flex:1" data-act="ord" data-id="${o.id}" data-s="approved">Setujui</button><button class="btn r" style="flex:1" data-act="ord" data-id="${o.id}" data-s="rejected">Tolak</button></div>` : ''}
@@ -1647,8 +1688,17 @@
           <div class="imgbox"><div class="pv" id="qrPv" style="width:110px;height:150px;background:#fff">${state.url || 'qris.jpg' ? `<img src="${esc(state.url || 'qris.jpg')}" alt="" style="object-fit:contain;image-rendering:auto">` : ''}</div>
             <div style="display:flex;flex-direction:column;gap:8px"><span class="note">${state.url ? 'QRIS upload' : 'Pakai qris.jpg'}</span><button class="btn s o" data-act="qr">Ganti QRIS</button></div></div>
         </section>
+        <section class="card pad" style="display:flex;flex-direction:column;gap:12px">
+          <b style="font:700 16px Sora,sans-serif">Harga & Bonus Coin</b>
+          <label class="lbl">Harga per coin (Rp)<input class="inp" id="sCp" type="number" min="0" value="${esc(set.coin_price || 0)}" placeholder="0 = cuma bisa pilih paket"></label>
+          <p class="note" style="margin-top:-6px">Kalau diisi, pemain bisa ketik jumlah coin sendiri. Isi 0 kalau cuma mau pakai paket.</p>
+          <div class="row"><label class="lbl" style="flex:1">Minimal beli<input class="inp" id="sCmin" type="number" min="1" value="${esc(set.coin_min || 1)}"></label><label class="lbl" style="flex:1">Maksimal beli<input class="inp" id="sCmax" type="number" min="0" value="${esc(set.coin_max || 10000)}"></label></div>
+          <div class="row"><label class="lbl" style="flex:1">Bonus tiap beli (coin)<input class="inp" id="sBe" type="number" min="0" value="${esc(set.bonus_every || 0)}" placeholder="contoh 10"></label><label class="lbl" style="flex:1">Dapat bonus (coin)<input class="inp" id="sBa" type="number" min="0" value="${esc(set.bonus_amount || 0)}" placeholder="contoh 1"></label></div>
+          <p class="note" id="sBonusEx" style="margin-top:-6px"></p>
+        </section>
         <section class="card pad" style="display:flex;flex-direction:column;gap:10px">
-          <b style="font:700 16px Sora,sans-serif">Paket Top Up</b>
+          <b style="font:700 16px Sora,sans-serif">Paket Top Up (pilihan cepat)</b>
+          <p class="note" style="margin:0">Kalau jumlahnya pas dengan paket, harga paket yang dipakai. Bonus tetap berlaku.</p>
           <div class="row note" style="font:700 11px Sora,sans-serif;letter-spacing:.08em;text-transform:uppercase"><span style="flex:1">Jumlah coin</span><span style="flex:1">Harga (Rp)</span><span style="width:38px"></span></div>
           ${pk.map((p, i) => `<div class="row"><input class="inp" type="number" min="1" data-pk="${i}" data-k="coin" value="${esc(p.coin)}" style="flex:1;min-width:0"><input class="inp" type="number" min="0" data-pk="${i}" data-k="price" value="${esc(p.price)}" style="flex:1;min-width:0"><button class="btn s r" style="width:38px;padding:0" data-act="pkDel" data-i="${i}" aria-label="Hapus paket">✕</button></div>`).join('')}
           <button class="btn s gr" style="align-self:flex-start" data-act="pkAdd">+ Tambah paket</button>
@@ -1681,6 +1731,9 @@
         <p class="note">Perubahan ID coin, lock, dan item profil dipakai script Lua paling lambat 10 detik kemudian.</p>
         ${isOwner() ? '<div id="whBox"></div>' : ''}`;
       drawWh();
+      const ex = () => { const be = Number($('sBe').value) || 0, ba = Number($('sBa').value) || 0, cp = Number($('sCp').value) || 0;
+        $('sBonusEx').textContent = be > 0 && ba > 0 ? `Contoh: beli ${be * 3} coin dapat ${be * 3 + ba * 3} coin${cp > 0 ? ', bayar ' + rp(be * 3 * cp) : ''}.` : 'Isi dua-duanya buat nyalain bonus. 0 = tanpa bonus.'; };
+      ['sBe', 'sBa', 'sCp'].forEach((id) => { $(id).oninput = ex; }); ex();
     };
     const EV = [['daftar', '👤 Member baru daftar'], ['sambung', '🔗 Sambung / lepas akun game'], ['topup', '🪙 Top up (order, terkirim, ditolak)'], ['beli', '🛍️ Beli custom item'], ['gacha', '✨ Legendary & Mythic dari gacha']];
     let wh = null;
@@ -1704,6 +1757,8 @@
       set.coin_item_id = Number($('sCoin').value) || 0; set.wa_number = $('sWa').value.trim();
       set.announcement = $('sAnn').value.trim(); set.discord_invite = $('sDcInv').value.trim(); set.discord_guild_id = $('sDcId').value.trim();
       set.discord_desc = $('sDcDesc').value.trim(); set.wa_group = $('sWaGrp').value.trim(); set.wa_desc = $('sWaDesc').value.trim();
+      set.coin_price = Math.max(0, Number($('sCp').value) || 0); set.coin_min = Math.max(1, Number($('sCmin').value) || 1); set.coin_max = Math.max(0, Number($('sCmax').value) || 0);
+      set.bonus_every = Math.max(0, Number($('sBe').value) || 0); set.bonus_amount = Math.max(0, Number($('sBa').value) || 0);
     };
     draw();
     box.onclick = async (e) => {
@@ -1738,7 +1793,8 @@
           await API.saveSettings({ coin_item_id: set.coin_item_id, wa_number: set.wa_number, qris_url: state.url,
             packages: pk.filter((p) => p.coin > 0).sort((x, y) => x.coin - y.coin), locks: locks.filter((l) => l.name && l.id), profile_items: items,
             announcement: set.announcement || null, discord_invite: set.discord_invite, discord_guild_id: set.discord_guild_id,
-            discord_desc: set.discord_desc, wa_group: set.wa_group, wa_desc: set.wa_desc });
+            discord_desc: set.discord_desc, wa_group: set.wa_group, wa_desc: set.wa_desc,
+            coin_price: set.coin_price, coin_min: set.coin_min, coin_max: set.coin_max, bonus_every: set.bonus_every, bonus_amount: set.bonus_amount });
           S.settings = null; toast('Setelan disimpan'); admSettings(box);
         });
       }

@@ -140,7 +140,7 @@
         locks: [{ id: 7188, name: 'Blue Gem Lock', count: 0 }, { id: 1796, name: 'Diamond Lock', count: 34 }, { id: 242, name: 'World Lock', count: 50 }],
         lock_value: 3450, inventory: [{ id: 1, name: 'Contoh Item', count: 1 }], online: true, updated_at: new Date().toISOString() },
       settings: { id: 1, coin_item_id: 0, wa_number: '085126547496', qris_url: null,
-        packages: [{ coin: 10, price: 5000 }, { coin: 25, price: 12000 }, { coin: 50, price: 22000 }, { coin: 100, price: 40000 }, { coin: 250, price: 95000 }, { coin: 500, price: 180000 }],
+        packages: [{ coin: 10, price: 5000 }, { coin: 25, price: 12000 }, { coin: 50, price: 22000 }, { coin: 100, price: 40000 }, { coin: 250, price: 95000 }, { coin: 500, price: 180000 }], coin_price: 450, coin_min: 5, coin_max: 5000, bonus_every: 10, bonus_amount: 1,
         locks: [{ name: 'World Lock', id: 242, value: 1 }, { name: 'Diamond Lock', id: 1796, value: 100 }, { name: 'Blue Gem Lock', id: 7188, value: 10000 }],
         profile_items: [1], discord_invite: 'https://discord.gg/YxfdNkq35Z', discord_guild_id: '1574295486247075893',
         discord_desc: 'Gabung komunitas Discord GTRY! Ngobrol bareng pemain lain, pantau info server, ikut giveaway, dan buka ticket kalau butuh bantuan staff.',
@@ -207,8 +207,16 @@
       async createOrder(coins) {
         await wait();
         if (!D.profile.game_user_id) throw new Error('Sambungkan akun game dulu');
-        const pkg = D.settings.packages.find(p => p.coin === coins);
-        const o = { id: ++nextId, code: 'GT-' + String(nextId).padStart(5, '0'), user_id: 'demo', game_user_id: 77, growid: D.profile.growid, coins, price: pkg ? pkg.price : 0, status: 'pending', created_at: new Date().toISOString() };
+        const st = D.settings, pkg = st.packages.find(p => p.coin === coins && p.price > 0);
+        let price;
+        if (pkg) price = pkg.price;
+        else if (st.coin_price > 0) {
+          if (coins < Math.max(1, st.coin_min)) throw new Error('Minimal beli ' + st.coin_min + ' coin');
+          if (st.coin_max > 0 && coins > st.coin_max) throw new Error('Maksimal beli ' + st.coin_max + ' coin sekali order');
+          price = coins * st.coin_price;
+        } else throw new Error('Paket tidak ditemukan');
+        const bonus = st.bonus_every > 0 && st.bonus_amount > 0 ? Math.floor(coins / st.bonus_every) * st.bonus_amount : 0;
+        const o = { id: ++nextId, code: 'GT-' + String(nextId).padStart(5, '0'), user_id: 'demo', game_user_id: 77, growid: D.profile.growid, coins, bonus, price, status: 'pending', created_at: new Date().toISOString() };
         D.orders.unshift(o); return o;
       },
       async myOrders() { return D.orders.slice(0, 10); },
