@@ -3,6 +3,11 @@
 // =====================================================================
 (function () {
   const C = window.GTRY_CONFIG || {};
+  // rapikan URL/key yang sering salah tempel (spasi, tanpa https, ada /rest/v1 di belakang)
+  C.SUPABASE_URL = String(C.SUPABASE_URL || '').trim().replace(/^["'\s]+|["'\s]+$/g, '')
+    .replace(/\/(rest|auth)\/v1.*$/i, '').replace(/\/+$/, '');
+  if (C.SUPABASE_URL && !/^https?:\/\//i.test(C.SUPABASE_URL)) C.SUPABASE_URL = 'https://' + C.SUPABASE_URL;
+  C.SUPABASE_ANON_KEY = String(C.SUPABASE_ANON_KEY || '').trim().replace(/^["'\s]+|["'\s]+$/g, '');
   const DEMO = !C.SUPABASE_URL || !C.SUPABASE_ANON_KEY;
 
   function fail(error) {
