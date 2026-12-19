@@ -5,8 +5,8 @@
 //  tersimpan) supaya kamu bisa lihat tampilannya dulu.
 // =====================================================================
 window.GTRY_CONFIG = {
-  SUPABASE_URL: "",        // contoh: "https://abcdxyz.supabase.co"
-  SUPABASE_ANON_KEY: "",   // "anon public" key (aman ditaruh di web)
+  SUPABASE_URL: "https://hsrtelggfxufyuaglvcl.supabase.co/rest/v1/",        // contoh: "https://abcdxyz.supabase.co"
+  SUPABASE_ANON_KEY: "sb_publishable_lR8h9ZG7cYjr2eBYYpifXw_KEkiJSoB",   // "anon public" key (aman ditaruh di web)
 
   // Link yang dipakai di web
   DISCORD_INVITE: "https://discord.gg/YxfdNkq35Z",
