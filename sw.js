@@ -1,6 +1,6 @@
 // GTRY Web - service worker sederhana: biar bisa di-install dan cepat dibuka.
 // Data dari Supabase TIDAK disimpan di cache, selalu ambil yang terbaru.
-const CACHE = 'gtry-v3';
+const CACHE = 'gtry-glass-v8';
 const SHELL = ['./', 'index.html', 'app.js', 'api.js', 'config.js', 'coin.png', 'logo.jpg', 'kv.jpg', 'icon-192.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}));

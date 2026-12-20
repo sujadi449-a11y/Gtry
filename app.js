@@ -101,7 +101,8 @@
     cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
-    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>', chev: '<path d="M9 6l6 6-6 6"/>',
+    bell: '<path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9zM10 19a2 2 0 004 0"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/>',
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>', back: '<path d="M19 12H5M11 6l-6 6 6 6"/>', eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>', chev: '<path d="M9 6l6 6-6 6"/>',
     dl: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
     dice: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/><circle cx="16" cy="16" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="16" cy="8" r="1.3" fill="currentColor"/><circle cx="8" cy="16" r="1.3" fill="currentColor"/>',
     card: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 16.5c.8-1.6 2-2.4 3.5-2.4s2.7.8 3.5 2.4M14 10h4M14 13h3"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>'
@@ -111,9 +112,11 @@
   // ---------------------------------------------------------------- data
   async function loadMe() {
     S.session = await API.session();
-    if (!S.session) { S.profile = S.stats = null; return; }
+    if (!S.session) { S.profile = S.stats = S.pub = null; S.canMod = false; S.nUser = null; S.notifs = []; clearInterval(S.nTimer); return; }
     S.profile = await API.me();
     S.stats = S.profile?.game_user_id ? await API.myStats(S.profile.game_user_id) : null;
+    await loadPub();
+    if (S.session && S.nUser !== S.session.user?.id) { S.nUser = S.session.user?.id; startNotifs(); }
   }
   async function settings() { if (!S.settings) S.settings = await API.settings(); return S.settings; }
   const coins = () => (S.stats ? Number(S.stats.coins || 0) : 0);
@@ -128,10 +131,12 @@
     howto: { t: 'How to Play', v: viewHowTo, nav: '', back: true },
     topup: { t: 'Top Up Coin', v: viewTopUp, auth: true, nav: 'top' },
     shop: { t: 'Custom Item', v: viewShop, nav: 'shop' },
-    gacha: { t: 'GTRY Gacha', v: viewGacha, nav: '' },
+    gacha: { t: 'GTRY Gacha', v: viewGacha, nav: 'gacha' },
     profil: { t: 'Profil', v: viewProfile, auth: true, nav: 'akun' },
     sambung: { t: 'Sambungkan ke Game', v: viewLink, auth: true, nav: 'akun', back: true },
     toprich: { t: 'Top Rich', v: viewTopRich, nav: 'rich' },
+    market: { t: 'Market', v: viewMarket, nav: 'market' },
+    chat: { t: 'Chat', v: viewChat, nav: 'chat' },
     staff: { t: 'Staff GTRY', v: viewStaff, nav: '' },
     discord: { t: 'Discord GTRY', v: viewDiscord, nav: '', back: true },
     whatsapp: { t: 'WhatsApp GTRY', v: viewWhatsApp, nav: '', back: true },
@@ -149,20 +154,24 @@
       ? `<img src="logo.jpg" alt="" style="width:34px;height:34px;border-radius:10px"><span class="ttl brand"><b>G</b>TRY</span>`
       : `<span class="ttl">${esc(r.t)}</span>`;
     const right = S.session
-      ? `<a class="chip" href="#/topup"><img src="${COIN}" alt="">${nf(coins())}</a><a href="#/profil" aria-label="Profil">${avatar(S.profile?.avatar_url, S.profile?.username, 38)}</a>`
+      ? `${bellHtml()}<a class="chip" href="#/topup"><img src="${COIN}" alt="">${nf(coins())}</a><a href="#/profil" aria-label="Profil">${avatar(S.profile?.avatar_url, S.profile?.username, 38)}</a>`
       : `<a class="btn s" href="#/login">Masuk</a>`;
     h.innerHTML = left + title + right;
     h.classList.remove('hide');
   }
   function nav(active) {
     const a = (k) => (active === k ? ' on' : '');
-    $('nav').innerHTML = `
-      <a href="#/topup" class="${a('top')}">${ic('plus', null, 24)}Top Up</a>
-      <a href="#/shop" class="${a('shop')}">${ic('gift', null, 24)}Item</a>
-      <a href="#/" class="ctr${a('home')}"><span>${ic('home', '#fff', 26)}</span>Beranda</a>
-      <a href="#/toprich" class="${a('rich')}">${ic('trophy', null, 24)}Top Rich</a>
-      <a href="${S.session ? '#/profil' : '#/login'}" class="${a('akun')}">${ic('user', null, 24)}${S.session ? 'Akun' : 'Masuk'}</a>`;
+    const side = [['#/shop', 'shop', 'gift', 'Item'], ['#/market', 'market', 'card', 'Market'], null, ['#/chat', 'chat', 'wa', 'Chat'], [S.session ? '#/profil' : '#/login', 'akun', 'user', S.session ? 'Akun' : 'Masuk']];
+    const pos = { shop: 0, market: 1, chat: 2, akun: 3 }[active];
+    // indikator geser: posisi kiri dihitung manual karena tombol tengah lebih lebar
+    const tf = (p) => `translateX(calc(${p === undefined ? 0 : p} * 100% + ${p >= 2 ? 74 : 0}px))`;
+    const prev = S.navPos;
+    $('nav').innerHTML = `<span class="gt-ind${prev === undefined ? ' off' : ''}" style="transform:${tf(prev === undefined ? pos : prev)}"></span>` + side.map((x) => x ? `<a href="${x[0]}" class="${a(x[1])}">${ic(x[2], null, 22)}<span>${x[3]}</span></a>` : `<a href="#/" class="hc${a('home')}">${ic('home', '#fff', 26)}<span>Beranda</span></a>`).join('');
+    $('nav').classList.add('gt');
     $('nav').classList.remove('hide');
+    const ind = $('nav').querySelector('.gt-ind');
+    requestAnimationFrame(() => requestAnimationFrame(() => { ind.style.transform = tf(pos === undefined ? prev : pos); ind.classList.toggle('off', pos === undefined); }));
+    S.navPos = pos;
   }
   function drawer() {
     const r = S.route;
@@ -180,6 +189,8 @@
       <nav style="padding:6px 10px 0;display:flex;flex-direction:column;gap:2px">
         <p class="dlab">Menu</p>
         ${m('#/', '', ic('home'), 'Beranda')}
+        ${m('#/market', 'market', ic('gift'), 'Market', '<span class="pill" style="background:rgba(255,64,64,.16);color:#ff6b6b">Baru</span>')}
+        ${m('#/chat', 'chat', ic('wa'), 'Chat')}
         ${m('#/topup', 'topup', `<img src="${COIN}" alt="">`, 'Top Up Coin')}
         ${m('#/shop', 'shop', ic('gift'), 'Custom Item')}
         ${m('#/gacha', 'gacha', ic('dice', '#ffb02e'), 'GTRY Gacha', '<span class="pill" style="background:rgba(255,176,46,.16);color:var(--am)">Baru</span>')}
@@ -200,6 +211,8 @@
 
   async function render() {
     S.timers.forEach((t) => { clearInterval(t); clearTimeout(t); }); S.timers = [];
+    (S.cleanup || []).forEach((f) => { try { f(); } catch (e) {} }); S.cleanup = [];
+    const np = $('npanel'); if (np) np.remove(); closeSheet && closeSheet();
     closeModal(); $('drawer').classList.remove('show');
     const raw = location.hash.replace(/^#\/?/, '');
     const [path, q] = raw.split('?');
@@ -210,69 +223,123 @@
     if (r.auth && !S.session) { location.hash = '#/login'; return; }
     if (r.admin && !isAdmin()) { location.hash = '#/'; return; }
     if (S.route === 'login' && S.session) { location.hash = '#/'; return; }
-    document.body.classList.toggle('bare', !!r.bare);
+    document.body.classList.toggle('bare', !!r.bare); document.body.dataset.route = S.route;
     if (r.bare) { $('hdr').classList.add('hide'); $('nav').classList.add('hide'); }
     else { header(r); nav(r.nav); drawer(); }
     const v = $('view');
     v.onclick = null; v.style.paddingBottom = '';
     v.classList.remove('enter');
     v.innerHTML = r.bare ? '<div class="loading"><span class="mini"></span></div>' : skel(S.route);
-    window.scrollTo(0, 0);
+    if (window.Motion) Motion.top(); else window.scrollTo(0, 0);
     const token = (S.renderToken = (S.renderToken || 0) + 1);
     try {
       await r.v(v);
       if (token !== S.renderToken) return;
       hydrateWiki(v);
-      void v.offsetWidth; v.classList.add('enter'); setTimeout(() => v.classList.remove('enter'), 900);
-      countUp(v); startCarousel(v);
+      if (!(window.Motion && Motion.page(v))) { void v.offsetWidth; v.classList.add('enter'); setTimeout(() => v.classList.remove('enter'), 900); }
+      countUp(v); startCarousel(v); ringUp(v);
     }
     catch (e) { console.error(e); v.innerHTML = `<div class="card pad empty">Gagal memuat: ${esc(e.message)}<br><br><button class="btn s" data-act="reload">Coba lagi</button></div>`; }
   }
 
   // ---------------------------------------------------------------- views
   async function viewLogin(v) {
-    const mode = S.query.get('m') === 'daftar' ? 'daftar' : S.query.get('m') === 'lupa' ? 'lupa' : 'masuk';
-    v.style.paddingBottom = '32px';
+    let mode = S.query.get('m') === 'daftar' ? 'daftar' : S.query.get('m') === 'lupa' ? 'lupa' : 'masuk';
+    v.style.paddingBottom = '0';
+    let rem = true; try { rem = localStorage.getItem('gtry-norem') !== '1'; } catch (e) {}
+    const fld = (id, icon, type, ph, extra) => `<div class="sl-f">${ic(icon, null, 17)}<input id="${id}" type="${type}" placeholder="${ph}" ${extra || ''}>${type === 'password' ? `<button type="button" class="sl-eye" data-eye="${id}" aria-label="Lihat password">${ic('eye', null, 17)}</button>` : ''}</div>`;
+    const PN = { masuk: ['SELAMAT DATANG', 'Ayo main lagi di GTRY', 'Masuk buat top up coin, buka gacha, jualan di market, dan ngobrol bareng pemain lain.', 'Belum punya akun?', 'Daftar'],
+                 daftar: ['HALO, TEMAN!', 'Mulai petualanganmu', 'Bikin akun gratis, terus sambungin GrowID kamu biar semua langsung masuk ke inventory.', 'Udah punya akun?', 'Masuk'] };
     v.innerHTML = `
-      <div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding-top:30px;text-align:center">
-        <img src="logo.jpg" alt="Logo GTRY" style="width:104px;height:104px;border-radius:26px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 0 50px rgba(255,64,64,.35)">
-        <h1 style="font:800 40px Sora,sans-serif"><span style="color:var(--em)">G</span>TRY</h1>
-        <p class="sub" style="margin:0">Masuk buat top up coin, beli custom item, dan lihat profil GrowID kamu.</p>
-      </div>
-      ${mode === 'lupa' ? `
-        <div class="card pad" style="display:flex;flex-direction:column;gap:14px">
-          <b style="font:700 16px Sora,sans-serif">Lupa password</b>
-          <label class="lbl">Email<input class="inp" id="em" type="email" placeholder="kamu@email.com" autocomplete="email"></label>
-          <button class="btn big" data-act="doReset">Kirim link reset</button>
-          <a href="#/login" style="text-align:center;color:var(--em);font-weight:600;font-size:14px">Kembali ke Masuk</a>
-        </div>` : `
-        <div class="tabs"><button class="${mode === 'masuk' ? 'on' : ''}" data-act="go" data-href="#/login">Masuk</button><button class="${mode === 'daftar' ? 'on' : ''}" data-act="go" data-href="#/login?m=daftar">Daftar</button></div>
-        <form id="authForm" style="display:flex;flex-direction:column;gap:14px">
-          ${mode === 'daftar' ? '<label class="lbl">Username<input class="inp" id="un" required maxlength="24" placeholder="Nama tampilan"></label>' : ''}
-          <label class="lbl">Email<input class="inp" id="em" type="email" required placeholder="kamu@email.com" autocomplete="email"></label>
-          <label class="lbl">Password<input class="inp" id="pw" type="password" required minlength="8" placeholder="Minimal 8 karakter" autocomplete="${mode === 'daftar' ? 'new-password' : 'current-password'}"></label>
-          ${mode === 'masuk' ? '<a href="#/login?m=lupa" style="align-self:flex-end;color:var(--em);font-weight:600;font-size:13px">Lupa password?</a>' : ''}
-          <button class="btn big" type="submit">${mode === 'daftar' ? 'Buat Akun' : 'Masuk'} ${ic('arrow', '#fff', 18)}</button>
-        </form>
-        <div class="row" style="color:var(--mute2);font-size:13px"><span style="flex:1;height:1px;background:var(--ln)"></span>atau<span style="flex:1;height:1px;background:var(--ln)"></span></div>
-        <button class="btn d big" data-act="discordLogin">${ic('discord', '#fff')} Masuk dengan Discord</button>`}
-      <a href="#/howto" style="text-align:center;color:var(--mute);font-size:14px">Belum pernah main? <b style="color:var(--ink)">Lihat cara main</b></a>
-      <p class="note" style="text-align:center;margin-top:8px">GTRY Private Server. Tidak berafiliasi dengan Ubisoft atau Growtopia resmi.</p>`;
-    const f = $('authForm');
-    if (f) f.onsubmit = async (e) => {
+      <div class="sl ${mode === 'daftar' ? 'is-up' : ''}">
+        <div class="silk" aria-hidden="true"><svg viewBox="0 0 800 800" preserveAspectRatio="xMidYMid slice"><path class="s1" d="M-100 620 C 120 380, 300 760, 480 470 S 760 120, 900 260"/><path class="s2" d="M-80 180 C 180 60, 260 420, 520 300 S 820 520, 920 420"/></svg></div>
+        <a href="#/" class="sl-back">${ic('back', null, 18)} Beranda</a>
+        <div class="sl-card">
+          <section class="sl-form sl-in" ${mode === 'daftar' ? 'hidden' : ''}>
+            ${mode === 'lupa' ? `
+              <h2>Lupa password</h2><p class="sl-sub">Masukkan email akun kamu, nanti kami kirim link reset.</p>
+              ${fld('em', 'mail', 'email', 'nama@email.com', 'autocomplete="email"')}
+              <button class="sl-btn" data-act="doReset">Kirim link reset</button>
+              <a href="#/login" class="sl-link">Kembali ke Masuk</a>` : `
+            <h2>Masuk</h2><p class="sl-sub">Pakai email atau Discord kamu</p>
+            <form id="fIn">
+              ${fld('em', 'mail', 'email', 'Email', 'required autocomplete="email"')}
+              ${fld('pw', 'lock', 'password', 'Password', 'required minlength="8" autocomplete="current-password"')}
+              <div class="sl-row"><label class="sl-ck"><input type="checkbox" id="rem" ${rem ? 'checked' : ''}><span></span>Ingat saya</label><a href="#/login?m=lupa">Lupa password?</a></div>
+              <button class="sl-btn" type="submit">Masuk</button>
+            </form>
+            <button class="sl-dc" data-act="discordLogin">${ic('discord', null, 18)} Masuk dengan Discord</button>`}
+          </section>
+          <section class="sl-form sl-up" ${mode === 'daftar' ? '' : 'hidden'}>
+            <h2>Bikin akun</h2><p class="sl-sub">Gratis, cuma butuh 1 menit</p>
+            <form id="fUp">
+              ${fld('un', 'user', 'text', 'Username', 'required maxlength="24"')}
+              ${fld('em2', 'mail', 'email', 'Email', 'required autocomplete="email"')}
+              ${fld('pw2', 'lock', 'password', 'Password (min. 8 karakter)', 'required minlength="8" autocomplete="new-password"')}
+              <button class="sl-btn" type="submit">Daftar sekarang</button>
+            </form>
+            <button class="sl-dc" data-act="discordLogin">${ic('discord', null, 18)} Daftar dengan Discord</button>
+          </section>
+          <div class="sl-pn">
+            <i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i>
+            <div class="sl-pc">
+              <div class="sl-brand"><img src="logo.jpg" alt=""><span><b>G</b>TRY</span></div>
+              <h3 id="pnT">${PN[mode === 'daftar' ? 'daftar' : 'masuk'][0]}</h3>
+              <p class="sl-k" id="pnK">${PN[mode === 'daftar' ? 'daftar' : 'masuk'][1]}</p>
+              <p class="sl-d" id="pnD">${PN[mode === 'daftar' ? 'daftar' : 'masuk'][2]}</p>
+              <p class="sl-sw"><span id="pnQ">${PN[mode === 'daftar' ? 'daftar' : 'masuk'][3]}</span> <button type="button" id="pnB">${PN[mode === 'daftar' ? 'daftar' : 'masuk'][4]}</button></p>
+            </div>
+          </div>
+        </div>
+        <p class="sl-note">GTRY Private Server. Tidak berafiliasi dengan Ubisoft atau Growtopia resmi.</p>
+      </div>`;
+    const root = v.querySelector('.sl'), card = v.querySelector('.sl-card'), pn = v.querySelector('.sl-pn');
+    v.querySelectorAll('[data-eye]').forEach((b) => b.onclick = () => { const i = $(b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; b.classList.toggle('on', i.type === 'text'); });
+    const remEl = $('rem'); if (remEl) remEl.onchange = () => { try { localStorage.setItem('gtry-norem', remEl.checked ? '0' : '1'); } catch (e) {} };
+    const G = window.gsap && !RM();
+    const wide = () => innerWidth >= 760;
+    // masuk: panel di atas (HP) / kiri (PC). daftar: panel di bawah / kanan.
+    const setPanel = (m) => { pn.style.cssText = ''; root.classList.toggle('is-up', m === 'daftar'); };
+    let busyAnim = false;
+    const swap = (to) => {
+      if (busyAnim || to === mode || mode === 'lupa') { if (mode === 'lupa') location.hash = to === 'daftar' ? '#/login?m=daftar' : '#/login'; return; }
+      busyAnim = true;
+      const from = v.querySelector(mode === 'daftar' ? '.sl-up' : '.sl-in'), toEl = v.querySelector(to === 'daftar' ? '.sl-up' : '.sl-in');
+      history.replaceState(null, '', to === 'daftar' ? '#/login?m=daftar' : '#/login');
+      const fill = () => { const t = PN[to]; $('pnT').textContent = t[0]; $('pnK').textContent = t[1]; $('pnD').textContent = t[2]; $('pnQ').textContent = t[3]; $('pnB').textContent = t[4]; };
+      if (!G) { from.hidden = true; toEl.hidden = false; setPanel(to); fill(); mode = to; busyAnim = false; return; }
+      const W = wide(), big = W ? 'width' : 'height';
+      const pc = pn.querySelector('.sl-pc');
+      gsap.timeline({ onComplete: () => { busyAnim = false; } })
+        .to(from.children, { opacity: 0, y: 10, duration: 0.25, stagger: 0.02, ease: 'power2.in' })
+        .to(pc, { opacity: 0, duration: 0.2 }, 0)
+        // panel melebar nutup kartu, ujungnya makin melengkung
+        .to(pn, { [big]: '100%', '--bow': W ? '46%' : '40%', duration: 0.55, ease: 'power3.in' }, 0.1)
+        .add(() => { from.hidden = true; toEl.hidden = false; root.classList.toggle('is-up', to === 'daftar'); fill(); gsap.set(toEl.children, { opacity: 0, y: 14 }); })
+        // panel nyusut ke sisi sebelah
+        .to(pn, { [big]: W ? '42%' : (to === 'daftar' ? '30%' : '34%'), '--bow': W ? '18%' : '22%', duration: 0.65, ease: 'power3.out', onComplete: () => { pn.style.cssText = ''; } })
+        .to(pc, { opacity: 1, duration: 0.35 }, '-=0.3')
+        .to(toEl.children, { opacity: 1, y: 0, duration: 0.45, stagger: 0.05, ease: 'power3.out' }, '-=0.35');
+      mode = to;
+    };
+    $('pnB').onclick = () => swap(mode === 'daftar' ? 'masuk' : 'daftar');
+    if (G && !S.noUnfold) gsap.timeline()
+      .from(card, { y: 40, scale: 0.96, opacity: 0, duration: 0.9, ease: 'expo.out' })
+      .from(pn, { [wide() ? 'width' : 'height']: '100%', '--bow': '40%', duration: 1, ease: 'power3.inOut', clearProps: 'all' }, 0.2)
+      .from(v.querySelectorAll('.sl-form:not([hidden]) > *, .sl-pc > *'), { opacity: 0, y: 14, duration: 0.5, stagger: 0.05, ease: 'power3.out' }, '-=0.4');
+    S.noUnfold = false;
+    const fIn = $('fIn');
+    if (fIn) fIn.onsubmit = async (e) => {
       e.preventDefault();
-      const btn = f.querySelector('button[type=submit]');
-      await busy(btn, async () => {
-        const em = $('em').value.trim(), pw = $('pw').value;
-        if (mode === 'daftar') {
-          const needConfirm = await API.signUp(em, pw, $('un').value.trim());
-          if (needConfirm) {
-            modal(`<h3 style="font-size:18px">Cek email kamu</h3><p style="margin:0;color:#b8c1c6;font-size:14px">Kami kirim link konfirmasi ke <b>${esc(em)}</b>. Buka link itu, lalu kembali ke sini buat masuk.</p><button class="btn" data-act="closeModal">Oke</button>`);
-            return;
-          }
-        } else {
-          await API.signIn(em, pw);
-        }
+      await busy(fIn.querySelector('button[type=submit]'), async () => { await API.signIn($('em').value.trim(), $('pw').value); await afterLogin(); });
+    };
+    const fUp = $('fUp');
+    if (fUp) fUp.onsubmit = async (e) => {
+      e.preventDefault();
+      await busy(fUp.querySelector('button[type=submit]'), async () => {
+        const em = $('em2').value.trim();
+        const needConfirm = await API.signUp(em, $('pw2').value, $('un').value.trim());
+        if (needConfirm) { modal(`<h3 style="font-size:18px">Cek email kamu</h3><p style="margin:0;color:#b8c1c6;font-size:14px">Kami kirim link konfirmasi ke <b>${esc(em)}</b>. Buka link itu, lalu kembali ke sini buat masuk.</p><button class="btn" data-act="closeModal">Oke</button>`); return; }
         await afterLogin();
       });
     };
@@ -623,23 +690,25 @@
                   ...arr(buys).map((o) => ({ t: o.created_at, a: `Beli ${o.item_name}`, b: nf(o.price) + ' coin', s: o.status, n: o.note }))]
       .sort((x, y) => new Date(y.t) - new Date(x.t)).slice(0, 10);
     v.innerHTML = `
-      <section class="card" style="overflow:hidden">
-        <div style="height:86px;background:linear-gradient(120deg,#5a0b10,#1a0d14 55%,var(--card))"></div>
-        <div style="padding:0 18px 18px;margin-top:-44px;display:flex;flex-direction:column;gap:8px">
-          <div style="position:relative;width:88px;height:88px">
-            <span style="display:block;border:4px solid var(--card);border-radius:50%">${avatar(p.avatar_url, p.username, 80)}</span>
-            <button data-act="avatar" aria-label="Ganti foto profil" style="position:absolute;right:-4px;bottom:-2px;width:36px;height:36px;border-radius:50%;border:3px solid var(--card);background:var(--em);display:grid;place-items:center;cursor:pointer;padding:0">${ic('cam', '#fff', 16)}</button>
-          </div>
-          <div class="row"><h1 style="font:800 24px Sora,sans-serif;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">@${esc(p.username)}</h1><button class="ib" data-act="rename" aria-label="Ganti username">${ic('edit', '#8d99a0', 18)}</button></div>
-          <div class="row" style="flex-wrap:wrap;gap:8px">
-            ${linked ? `<span class="pill" style="background:rgba(35,165,90,.12);color:var(--ok)">● GrowID: ${esc(p.growid)}</span>` : `<span class="pill" style="background:rgba(255,176,46,.12);color:var(--am)">Belum tersambung</span>`}
-            <span class="pill" style="background:rgba(199,155,255,.12);color:#d4b5ff">${roleName}</span>
-          </div>
-          ${linked ? `<p class="note" style="font-size:13px;color:var(--mute)">Terakhir sinkron dari game: ${ago(st?.updated_at)}</p>` : ''}
-          <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:4px">
-            ${linked ? `<button class="btn s" data-act="idcard">${ic('card', '#fff', 16)} ID Card</button>` : ''}
-            ${isAdmin() ? `<a class="btn s o" href="#/admin">${ic('shield', null, 16)} Panel Admin</a>` : ''}</div>
-        </div></section>
+      <section class="pf">
+        <div class="pf-cv" aria-hidden="true"><i></i><i></i></div>
+        <div class="pf-av"><span class="pf-ring"></span>${avatar(p.avatar_url, p.username, 92)}
+          <button data-act="avatar" aria-label="Ganti foto profil" class="pf-cam">${ic('cam', '#fff', 15)}</button></div>
+        <div class="pf-nm"><h1>@${esc(p.username)}</h1><button class="ib" data-act="rename" aria-label="Ganti username">${ic('edit', '#c9d1d5', 17)}</button></div>
+        <div class="pf-ch">
+          ${linked ? `<span class="pf-c ok">● ${esc(p.growid)}</span>` : `<span class="pf-c am">Belum tersambung</span>`}
+          ${roleChips(S.pub) || `<span class="pf-c">${roleName}</span>`}
+        </div>
+        ${linked ? `<p class="pf-sy">Sinkron dari game ${ago(st?.updated_at)}</p>` : ''}
+        <div class="pf-qa">
+          ${linked ? `<button data-act="idcard">${ic('card', null, 20)}<span>ID Card</span></button>` : `<a href="#/sambung">${ic('link', null, 20)}<span>Sambung</span></a>`}
+          <a href="#/market?tab=saya">${ic('gift', null, 20)}<span>Jualanku</span></a>
+          <a href="#/chat">${ic('wa', null, 20)}<span>Chat</span></a>
+          ${isAdmin() ? `<a href="#/admin">${ic('shield', null, 20)}<span>Admin</span></a>` : `<a href="#/gacha">${ic('dice', null, 20)}<span>Gacha</span></a>`}
+        </div>
+      </section>
+      <div class="pf-seg" style="--i:0"><i></i><button class="on" data-pf="0">Ringkasan</button><button data-pf="1">Riwayat</button><button data-pf="2">Akun</button></div>
+      <div class="pf-pn" data-pn="0">
       ${linked ? `
       <div class="grid3">
         <div class="stat" style="text-align:center"><p class="v" style="justify-content:center;font-size:20px;margin:0"><img src="${COIN}" alt="" style="width:22px;height:22px">${nf(coins())}</p><p class="k" style="margin-top:4px">Coin</p></div>
@@ -654,8 +723,10 @@
           ${Number(i.id) === Number(set.coin_item_id) ? `<img src="${COIN}" alt="" style="width:30px;height:30px">` : `<img data-wiki="${esc(i.name)}" alt="" style="width:30px;height:30px;object-fit:contain;image-rendering:pixelated">`}
           <b style="font:800 13px Sora,sans-serif">${nf(i.count)}</b><span style="color:var(--mute);font-size:9px;line-height:1.1;overflow:hidden;max-height:20px">${esc(i.name)}</span></div>`).join('')}</div></section>` : ''}
       ` : `<a href="#/sambung" class="bar" style="border-color:rgba(255,176,46,.35);background:rgba(255,176,46,.07)">${ic('link', '#ffb02e')}<div style="flex:1"><b>Sambungkan ke Game</b><br><span style="color:#b8c1c6">Lock, coin, dan inventory muncul setelah tersambung.</span></div>${ic('chev', '#ffb02e', 18)}</a>`}
+      </div><div class="pf-pn" data-pn="1" hidden>
       <section class="card"><div class="ch"><b>Riwayat</b><span>10 terakhir</span></div>
         <div class="cb" style="padding-top:2px;padding-bottom:2px">${hist.map((h) => { const [lab, col] = status(h.s); return `<div class="li"><span class="t"><b>${esc(h.a)}</b><small>${esc(h.b)} · ${fmtDate(h.t)}${h.n ? ' · ' + esc(h.n) : ''}</small></span><span class="pill" style="background:${col}22;color:${col}">${lab}</span></div>`; }).join('') || '<p class="empty">Belum ada transaksi.</p>'}</div></section>
+      </div><div class="pf-pn" data-pn="2" hidden>
       <section class="card"><div class="ch"><b>Info Akun</b></div>
         <dl class="dl cb" style="padding-top:4px;padding-bottom:4px">
           <div><dt>Email</dt><dd>${esc(email || '-')}</dd></div>
@@ -675,7 +746,11 @@
       <div class="row">
         ${linked ? `<button class="btn o" style="flex:1;text-transform:none;letter-spacing:0;font:700 13px Sora,sans-serif" data-act="unlinkGame">Putuskan akun game</button>` : ''}
         <button class="btn r" style="flex:1;text-transform:none;letter-spacing:0;font:700 13px Sora,sans-serif" data-act="logout">Keluar</button>
-      </div>`;
+      </div></div>`;
+    const sg = v.querySelector('.pf-seg');
+    sg.onclick = (e) => { const b = e.target.closest('[data-pf]'); if (!b) return; sg.style.setProperty('--i', b.dataset.pf); sg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+      v.querySelectorAll('.pf-pn').forEach((pn) => { const on = pn.dataset.pn === b.dataset.pf; pn.hidden = !on; if (on && window.gsap) gsap.from(pn.children, { y: 18, opacity: 0, duration: 0.45, stagger: 0.05, ease: 'power3.out' }); }); };
+    if (window.gsap && window.Motion?.on) { gsap.from(v.querySelector('.pf-av'), { scale: 0.6, opacity: 0, duration: 0.9, ease: 'back.out(1.8)' }); gsap.from(v.querySelectorAll('.pf-qa > *'), { y: 20, opacity: 0, duration: 0.5, stagger: 0.06, delay: 0.25, ease: 'power3.out' }); }
   }
 
   async function viewLink(v) {
@@ -823,12 +898,19 @@
     };
     return map[route] || title + b(200) + rows(3);
   }
+  function ringUp(root) {
+    root.querySelectorAll('[data-ring]').forEach((el) => {
+      const to = Number(el.dataset.ring) || 0;
+      if (RM() || !window.gsap) { el.style.setProperty('--p', to); return; }
+      const o = { p: 0 }; gsap.to(o, { p: to, duration: 1.6, delay: 0.5, ease: 'power3.out', onUpdate: () => el.style.setProperty('--p', o.p) });
+    });
+  }
   function countUp(root) {
     root.querySelectorAll('[data-count]').forEach((el) => {
       const to = Number(el.dataset.count) || 0;
       if (RM() || to <= 0) { el.textContent = nf(to); return; }
-      const t0 = performance.now(), dur = 900;
-      const step = (now) => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = nf(Math.round(to * e)); if (k < 1) requestAnimationFrame(step); };
+      const t0 = performance.now() + 350, dur = 1500;
+      const step = (now) => { const k = Math.max(0, Math.min(1, (now - t0) / dur)), e = 1 - Math.pow(1 - k, 3); el.textContent = nf(Math.round(to * e)); if (k < 1) requestAnimationFrame(step); };
       el.textContent = '0'; requestAnimationFrame(step);
     });
   }
@@ -852,24 +934,118 @@
   function playMusic() { if (!musicOn()) { muIcon(); return; } bgm.volume = 0.45; const p = bgm.play(); if (p && p.catch) p.catch(() => {}); }
   bgm.addEventListener('play', muIcon); bgm.addEventListener('pause', muIcon);
   mu.onclick = () => { if (bgm.paused) { try { localStorage.setItem('gtry-music', '1'); } catch (e) {} playMusic(); } else { try { localStorage.setItem('gtry-music', '0'); } catch (e) {} bgm.pause(); } };
+  // kaca kebuka dari tengah: 2 keping di tengah jalan ke pojok, lembaran ikut melebar
+  function unfold(cw, delay) {
+    const co = cw.querySelector('.gl-card-o'), s1 = cw.querySelector('.gl-sh1'), s2 = cw.querySelector('.gl-sh2');
+    let rv = cw.querySelector('.gl-rv'); if (!rv) { rv = document.createElement('div'); rv.className = 'gl-rv'; co.before(rv); rv.appendChild(co); }
+    const W = cw.offsetWidth, H = cw.offsetHeight, Z = 60, cx = W / 2 - Z / 2, cy = H / 2 - Z / 2;
+    const kids = cw.querySelectorAll('.gl-card > *');
+    gsap.set(kids, { opacity: 0, y: 14 });
+    const st = { t: 0 };
+    const put = () => {
+      const t = st.t, k = (1 - t) * 50;
+      rv.style.clipPath = `inset(${k}% ${k}% ${k}% ${k}%)`;
+      gsap.set(s1, { left: cx + (-26 - cx) * t, top: cy + (-26 - cy) * t });
+      gsap.set(s2, { left: cx + (W - 34 - cx) * t, top: cy + (H - 34 - cy) * t });
+    };
+    put();
+    return gsap.timeline({ delay: delay || 0 })
+      .from([s1, s2], { scale: 0.3, opacity: 0, duration: 0.6, ease: 'back.out(1.8)', stagger: 0.12 })
+      .to(st, { t: 1, duration: 1.4, ease: 'power3.inOut', onUpdate: put, onComplete: () => { rv.style.clipPath = 'none'; gsap.set([s1, s2], { clearProps: 'left,top' }); } }, '+=0.15')
+      .to(kids, { opacity: 1, y: 0, duration: 0.7, ease: 'power3.out', stagger: 0.08 }, '-=0.45');
+  }
+
+  // logo pecah jadi partikel berterbangan
+  function shatter(sp) {
+    const img = sp.querySelector('.lg') || sp.querySelector('.sp-t');
+    const done = () => { sp.classList.add('bye'); setTimeout(() => sp.remove(), 600); };
+    try {
+      const r = img.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cv = document.createElement('canvas');
+      cv.className = 'sp-cv'; cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+      const g = cv.getContext('2d'); g.scale(dpr, dpr);
+      const off = document.createElement('canvas'); const w = Math.round(r.width), h = Math.round(r.height);
+      off.width = w; off.height = h; const og = off.getContext('2d');
+      if (img.tagName === 'IMG') og.drawImage(img, 0, 0, w, h);
+      else { const cs = getComputedStyle(img); og.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; og.textBaseline = 'middle'; let x = (w - [...img.children].reduce((t, c) => t + og.measureText(c.textContent).width, 0)) / 2; [...img.children].forEach((c) => { og.fillStyle = getComputedStyle(c).color; og.fillText(c.textContent, x, h / 2); x += og.measureText(c.textContent).width; }); }
+      const d = og.getImageData(0, 0, w, h).data;
+      const st = Math.max(3, Math.round(Math.sqrt(w * h / 5500))), P = [];
+      for (let y = 0; y < h; y += st) for (let x = 0; x < w; x += st) {
+        const k = (y * w + x) * 4, R = d[k], G = d[k + 1], B = d[k + 2];
+        if (R + G + B < 60) continue;
+        const ang = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+        const sp0 = 1.5 + Math.random() * 4.5;
+        P.push({ x: r.left + x, y: r.top + y, vx: Math.cos(ang) * sp0 + (x / w - 0.5) * 3, vy: Math.sin(ang) * sp0, c: `rgb(${R},${G},${B})`, s: st * (0.7 + Math.random() * 0.6), dl: (x / w) * 22 + Math.random() * 14, rot: Math.random() * 6 });
+      }
+      sp.appendChild(cv); img.style.visibility = 'hidden';
+      sp.querySelectorAll('.in > :not(.lg)').forEach((n) => { n.style.transition = 'opacity .35s'; n.style.opacity = '0'; });
+      let f = 0; const T = 80;
+      const tick = () => {
+        g.clearRect(0, 0, innerWidth, innerHeight);
+        for (const p of P) {
+          const t = f - p.dl; let a = 1;
+          if (t > 0) { p.x += p.vx; p.y += p.vy; p.vy -= 0.04; p.vx *= 0.99; a = Math.max(0, 1 - t / 48); }
+          if (a <= 0) continue;
+          g.globalAlpha = a; g.fillStyle = p.c; const z = t > 0 ? p.s * (1 - t / 96) : p.s;
+          g.fillRect(p.x, p.y, z, z);
+        }
+        if (++f < T) requestAnimationFrame(tick); else done();
+      };
+      setTimeout(() => sp.classList.add('fadebg'), 450);
+      requestAnimationFrame(tick);
+    } catch (e) { done(); }
+  }
+
+  // kartu kaca naik dari bawah dengan miring 3D, isinya masuk satu-satu dari kiri
+  function rise(cw) {
+    const card = cw.querySelector('.gl-card-o'), kids = cw.querySelectorAll('.gl-card > *');
+    gsap.set(kids, { opacity: 0, x: -22 });
+    return gsap.timeline()
+      .fromTo(card, { y: 70, rotateX: 28, scale: 0.92, opacity: 0, filter: 'blur(14px)', transformPerspective: 900, transformOrigin: '50% 100%' }, { y: 0, rotateX: 0, scale: 1, opacity: 1, filter: 'blur(0px)', duration: 1.2, ease: 'expo.out', clearProps: 'filter,transform' })
+      .to(kids, { opacity: 1, x: 0, duration: 0.6, ease: 'power3.out', stagger: 0.06 }, '-=0.7');
+  }
+
+  // pembuka: kotak kecil isi logo + tulisan GTRY, tombol Masuk ada gelembung naik di dalamnya
   function splash() {
     let seen = false; try { seen = sessionStorage.getItem('gtry-splash') === '1'; } catch (e) {}
     if (seen) { mu.classList.remove('hide'); muIcon(); return; }
     const sp = document.createElement('div');
-    sp.className = 'sp';
-    sp.innerHTML = `<div class="glow" aria-hidden="true"></div><div class="in"><img class="lg" src="logo.jpg" alt="Logo GTRY"><span class="pill" style="border:1px solid rgba(255,64,64,.35);background:rgba(255,64,64,.06);color:var(--em);letter-spacing:.3em;text-transform:uppercase;padding:8px 16px">Growtopia Private Server</span><h1><b>G</b>TRY</h1><p>Siap masuk ke dunianya?</p><button class="go" id="spGo">Masuk Server ${ic('arrow', 'var(--em)', 22)}</button></div>`;
+    sp.className = 'sp sp4';
+    const bubs = Array.from({ length: 12 }, () => { const s = 4 + Math.random() * 10; return `<i style="left:${Math.random() * 96}%;width:${s}px;height:${s}px;animation-duration:${2.2 + Math.random() * 2.4}s;animation-delay:-${Math.random() * 4}s"></i>`; }).join('');
+    sp.innerHTML = `<div class="silk" aria-hidden="true"><svg viewBox="0 0 800 800" preserveAspectRatio="xMidYMid slice"><path class="s1" d="M-100 620 C 120 380, 300 760, 480 470 S 760 120, 900 260"/><path class="s2" d="M-80 180 C 180 60, 260 420, 520 300 S 820 520, 920 420"/></svg></div>
+      <div class="sp4-box">
+        <img class="sp4-lg" src="logo.jpg" alt="Logo GTRY">
+        <h1 class="sp4-t" aria-label="GTRY">${'GTRY'.split('').map((c) => `<span>${c}</span>`).join('')}</h1>
+        <button class="sl-btn sp4-go" id="spGo"><span class="sp4-bub" aria-hidden="true">${bubs}</span><b>Masuk</b></button>
+      </div>
+      <p class="sp4-tap">Tap untuk melanjutkan</p>`;
     document.body.appendChild(sp);
-    $('spGo').onclick = () => {
+    const G = window.gsap && !RM();
+    const box = sp.querySelector('.sp4-box');
+    if (G) gsap.timeline({ delay: 0.1 })
+      .from(box, { scale: 0.7, opacity: 0, filter: 'blur(14px)', duration: 1, ease: 'back.out(1.5)', clearProps: 'filter' })
+      .from('.sp4-lg', { scale: 0.4, rotate: -12, opacity: 0, duration: 0.8, ease: 'back.out(2)' }, 0.35)
+      .from('.sp4-t span', { y: 40, opacity: 0, filter: 'blur(8px)', duration: 0.8, ease: 'expo.out', stagger: 0.08 }, 0.5)
+      .from('.sp4-go', { y: 14, opacity: 0, duration: 0.6, ease: 'power3.out' }, 0.85)
+      .from('.sp4-tap', { opacity: 0, duration: 0.8 }, 1.1)
+      .add(() => gsap.to('.sp4-lg', { y: -6, duration: 1.8, ease: 'sine.inOut', yoyo: true, repeat: -1 }));
+    let gone = false;
+    const enter = () => {
+      if (gone) return; gone = true;
       try { sessionStorage.setItem('gtry-splash', '1'); } catch (e) {}
       mu.classList.remove('hide'); playMusic();
-      if (RM()) { sp.remove(); return; }
-      const L = sp.cloneNode(true), R = sp.cloneNode(true), seam = document.createElement('div');
-      [L, R].forEach((c) => { c.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id')); c.classList.add('half'); document.body.appendChild(c); });
-      L.classList.add('hl'); R.classList.add('hr'); seam.className = 'seam'; document.body.appendChild(seam);
-      sp.remove();
-      requestAnimationFrame(() => requestAnimationFrame(() => { L.classList.add('open'); R.classList.add('open'); }));
-      setTimeout(() => { L.remove(); R.remove(); seam.remove(); }, 1150);
+      if (!G) { sp.remove(); return; }
+      gsap.killTweensOf('.sp4-lg');
+      gsap.timeline({ onComplete: () => sp.remove() })
+        .to('.sp4-go', { scale: 0.92, duration: 0.12, yoyo: true, repeat: 1 })
+        .to('.sp4-tap', { opacity: 0, duration: 0.2 }, 0)
+        .to('.sp4-lg,.sp4-t span', { y: -30, opacity: 0, filter: 'blur(6px)', duration: 0.45, stagger: 0.04, ease: 'power2.in' }, 0.1)
+        .to(box, { scale: 0.85, opacity: 0, filter: 'blur(10px)', duration: 0.55, ease: 'power3.in' }, 0.3)
+        .to(sp, { opacity: 0, duration: 0.45 }, 0.65);
     };
+    $('spGo').onclick = (e) => { e.stopPropagation(); enter(); };
+    sp.addEventListener('click', enter);
   }
 
   // PWA: install ke HP
@@ -1229,11 +1405,11 @@
   // ---------------------------------------------------------------- admin
   async function viewAdmin(v) {
     const tab = S.query.get('tab') || 'order';
-    const tabs = [['order', 'Order'], ['item', 'Item'], ['gacha', 'Gacha'], ['event', 'Event'], ['member', 'Member'], ['staff', 'Staff'], ['admin', 'Role'], ['setelan', 'Setelan']];
+    const tabs = [['order', 'Order'], ['item', 'Item'], ['gacha', 'Gacha'], ['event', 'Event'], ['member', 'Member'], ['staff', 'Staff'], ['roles', 'Role'], ['admin', 'Akses'], ['setelan', 'Setelan']];
     v.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-act="go" data-href="#/admin?tab=${k}">${l}</button>`).join('')}</div><div id="adm" style="display:flex;flex-direction:column;gap:12px"><div class="loading"><span class="mini"></span></div></div>`;
     const box = $('adm');
     v.onclick = null;
-    await ({ order: admOrders, item: admItems, gacha: admGacha, event: admEvents, staff: admStaff, member: admMembers, admin: admAdmins, setelan: admSettings }[tab])(box);
+    await ({ order: admOrders, item: admItems, gacha: admGacha, event: admEvents, staff: admStaff, member: admMembers, roles: admRoles, admin: admAdmins, setelan: admSettings }[tab])(box);
     hydrateWiki(box);
   }
 
@@ -1801,13 +1977,403 @@
     };
   }
 
+  // ================================================================ ROLE
+  // Founder (owner) > Admin > role web (badge) > role game
+  // cuma 1 role yang tampil: yang paling tinggi.
+  // Founder > Admin > role buatan (urutan di Panel Admin > Role, paling atas = paling tinggi) > Streamer
+  function topRole(pp) {
+    if (!pp) return null;
+    if (pp.web_role === 'owner') return { name: 'Founder', bg: '#ff4040', fg: '#fff', bd: '#ff4040' };
+    if (pp.web_role === 'admin') return { name: 'Admin', bg: '#262626', fg: '#fff', bd: '#3a3a3a' };
+    const c = [];
+    if (pp.game_role_name) c.push({ name: pp.game_role_name, color: pp.game_role_color || '#9a9a9a', sort: pp.game_role_sort ?? 9999, k: 0 });
+    if (pp.badge_name) c.push({ name: pp.badge_name, color: pp.badge_color || '#bbbbbb', sort: pp.badge_sort ?? 9999, k: 1 });
+    if (c.length) { c.sort((x, y) => x.sort - y.sort || x.k - y.k); const r = c[0]; return { name: r.name, bg: r.color + '22', fg: r.color, bd: r.color + '55' }; }
+    if (pp.web_role === 'streamer') return { name: 'Streamer', bg: '#1d1726', fg: '#d4b5ff', bd: '#2e2440' };
+    return null;
+  }
+  function roleChips(pp) {
+    const r = topRole(pp);
+    return r ? `<span class="rchips"><span class="rchip" style="background:${r.bg};color:${esc(r.fg)};border-color:${r.bd}">${esc(r.name)}</span></span>` : '';
+  }
+  S.pp = S.pp || {};
+  async function ensurePP(ids) {
+    const need = [...new Set(ids.filter((x) => x && !S.pp[x]))];
+    if (need.length) arr(await API.publicProfiles(need)).forEach((p) => (S.pp[p.id] = p));
+  }
+  async function loadPub() {
+    if (!S.profile) { S.pub = null; return; }
+    try { const r = arr(await API.publicProfiles([S.profile.id])); S.pub = r[0] || null; if (S.pub) S.pp[S.pub.id] = S.pub; } catch (e) { S.pub = null; }
+    try { S.canMod = await API.canModerate(); } catch (e) { S.canMod = false; }
+  }
+
+  // ================================================================ LOCK & MATA UANG
+  const LOCK_PX = '<svg viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="M4 1h4v1H4zM3 2h1v2H3zM8 2h1v2H8zM2 4h8v7H2z"/><path d="M5 6h2v2H5zM5.5 8h1v1h-1z" fill="#000"/></svg>';
+  function lockOf(id) {
+    id = Number(id);
+    const set = S.settings || {};
+    const l = arr(set.locks).find((x) => Number(x.id) === id);
+    const def = { 242: 'WL', 1796: 'DL', 7188: 'BGL', 8470: 'PGL' }[id];
+    return { id, name: l?.short || def || l?.name || 'Item ' + id, full: l?.name || def || 'Item ' + id, img: l?.img || null };
+  }
+  function curIcon(id, size) {
+    const s = size || 18, set = S.settings || {};
+    if (Number(id) === Number(set.coin_item_id || 0)) return `<img src="${COIN}" alt="" class="cur-i" style="width:${s}px;height:${s}px">`;
+    const l = lockOf(id);
+    return l.img ? `<img src="${esc(l.img)}" alt="" class="cur-i" style="width:${s}px;height:${s}px">` : `<span class="cur-i cur-lk" style="width:${s}px;height:${s}px">${LOCK_PX}</span>`;
+  }
+  function curName(id) { const set = S.settings || {}; return Number(id) === Number(set.coin_item_id || 0) ? 'Coin' : lockOf(id).name; }
+  const MARKET_CUR = () => [Number((S.settings || {}).coin_item_id || 0), 7188, 8470];
+
+  // ================================================================ NOTIFIKASI
+  S.notifs = S.notifs || [];
+  const NK = { wait: ['n-w', 'clock'], ok: ['n-o', 'check'], sold: ['n-s', 'gift'], fail: ['n-f', 'x'], info: ['n-i', 'info'] };
+  const unread = () => S.notifs.filter((n) => !n.read).length;
+  function bellHtml() {
+    const n = unread();
+    return `<button class="ib bell" data-act="notifs" aria-label="Notifikasi${n ? ', ' + n + ' belum dibaca' : ''}">${ic('bell', '#fff', 20)}${n ? `<span class="nbd">${n > 9 ? '9+' : n}</span>` : ''}</button>`;
+  }
+  function refreshBell() { const b = document.querySelector('#hdr .bell'); if (b) b.outerHTML = bellHtml(); const pl = $('npList'); if (pl) pl.innerHTML = notifList(); }
+  function notifList() {
+    return S.notifs.length ? S.notifs.map((n) => `<a class="nt${n.read ? '' : ' new'}" href="${esc(n.link || '#/')}"><span class="nic ${NK[n.kind]?.[0] || 'n-i'}">${ic(NK[n.kind]?.[1] || 'info', 'currentColor', 15)}</span>
+      <span class="nx"><b>${esc(n.title)}</b><span>${esc(n.body || '')}</span><small>${ago(n.created_at)}</small></span></a>`).join('') : '<p class="empty" style="padding:18px 0">Belum ada notifikasi</p>';
+  }
+  function popNotif(n) {
+    let t = $('ntoast');
+    if (!t) { t = document.createElement('div'); t.id = 'ntoast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+    t.innerHTML = `<span class="nic ${NK[n.kind]?.[0] || 'n-i'}">${ic(NK[n.kind]?.[1] || 'info', 'currentColor', 17)}</span><span class="nx"><b>${esc(n.title)}</b><span>${esc(n.body || '')}</span></span>`;
+    t.onclick = () => { t.classList.remove('show'); if (n.link) location.hash = n.link; };
+    t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+    clearTimeout(popNotif.t); popNotif.t = setTimeout(() => t.classList.remove('show'), 5200);
+  }
+  function addNotif(n) {
+    if (!n || S.notifs.some((x) => x.id === n.id)) return;
+    S.notifs.unshift(n); S.notifs = S.notifs.slice(0, 30);
+    popNotif(n); refreshBell();
+    if (S.route === 'market' && typeof S.onMarketNotif === 'function') S.onMarketNotif();
+  }
+  async function startNotifs() {
+    clearInterval(S.nTimer);
+    if (!S.session) { S.notifs = []; return; }
+    try { S.notifs = arr(await API.notifs()); } catch (e) { S.notifs = []; }
+    refreshBell();
+    try { await API.onNotif(addNotif); } catch (e) {}
+    // cadangan kalau realtime mati: cek tiap 20 detik
+    S.nTimer = setInterval(async () => {
+      if (!S.session || document.hidden) return;
+      try { const l = arr(await API.notifs()); l.slice().reverse().forEach((n) => { if (!S.notifs.some((x) => x.id === n.id)) addNotif(n); }); } catch (e) {}
+    }, 20000);
+  }
+  function toggleNotifPanel() {
+    let p = $('npanel');
+    if (p) { p.remove(); return; }
+    p = document.createElement('div'); p.id = 'npanel';
+    p.innerHTML = `<div class="np-h"><b>Notifikasi</b><button class="np-x" data-np="close" aria-label="Tutup">${ic('x', '#aaa', 16)}</button></div><div id="npList">${notifList()}</div>`;
+    document.body.appendChild(p);
+    p.onclick = (e) => { if (e.target.closest('[data-np="close"]') || e.target.closest('a.nt')) p.remove(); };
+    setTimeout(() => document.addEventListener('click', function off(e) { if (!e.target.closest('#npanel') && !e.target.closest('.bell')) { p.remove(); document.removeEventListener('click', off); } }), 0);
+    if (unread()) { API.notifReadAll().catch(() => {}); setTimeout(() => { S.notifs.forEach((n) => (n.read = true)); refreshBell(); }, 1500); }
+  }
+
+  // ================================================================ MARKET
+  const LST = { pending: ['Menunggu login', 's-w'], processing: ['Dicek script…', 's-w'], active: ['Di Market', 's-o'], sold: ['Habis terjual', 's-s'],
+    cancel_pending: ['Dibalikin saat online', 's-w'], returning: ['Dibalikin…', 's-w'], cancelled: ['Dibatalkan', 's-x'], rejected: ['Item nggak ada', 's-f'] };
+  const TRS = { pending: ['Nunggu kamu online', 's-w'], processing: ['Dikirim…', 's-w'], paid: ['Selesai', 's-o'], payout_processing: ['Selesai', 's-o'], done: ['Selesai', 's-o'], failed: ['Gagal', 's-f'] };
+  const TRS_SELL = { pending: ['Pembeli diproses', 's-w'], processing: ['Pembeli diproses', 's-w'], paid: ['Bayaran nunggu kamu online', 's-w'], payout_processing: ['Bayaran dikirim…', 's-w'], done: ['Bayaran masuk', 's-o'], failed: ['Batal', 's-f'] };
+  const stChip = (m) => `<span class="schip ${m[1]}">${esc(m[0])}</span>`;
+  const itImg = (name, size) => `<img data-wiki="${esc(name)}" alt="" data-fallback="R" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated">`;
+
+  async function viewMarket(v) {
+    await settings();
+    const tab = S.query.get('tab') || 'semua';
+    const set = S.settings;
+    const tabs = [['semua', 'Semua'], ['saya', 'Jualan saya'], ['beli', 'Riwayat'], ['jual', '+ Jual item']];
+    const head = `<div class="mk-h"><div><h1 class="h1">Market</h1><p class="sub">Jual beli item antar pemain. Aman, item dititip dulu ke sistem.</p></div></div>
+      ${set.market_on === false ? `<div class="bar">${ic('info', '#ffb02e')}<span>Market lagi ditutup sementara sama admin.</span></div>` : ''}
+      <div class="tabs mk-tabs">${tabs.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-act="go" data-href="#/market?tab=${k}">${l}</button>`).join('')}</div>`;
+    S.onMarketNotif = null;
+    if (tab === 'jual') return marketSell(v, head);
+    if ((tab === 'saya' || tab === 'beli') && !S.session) { v.innerHTML = head + `<div class="card pad empty">Masuk dulu buat lihat jualan kamu.<br><br><a class="btn s" href="#/login">Masuk</a></div>`; return; }
+    if (tab === 'saya') return marketMine(v, head);
+    if (tab === 'beli') return marketHistory(v, head);
+    let q = S.query.get('q') || '', cur = Number(S.query.get('cur')) || 0;
+    const list = arr(await API.market({ q, cur }));
+    await ensurePP(list.map((l) => l.seller_id));
+    S.cache.mk = list;
+    v.innerHTML = head + `
+      <form class="mk-s" id="mkS"><span>${ic('search', '#777', 18)}</span><input id="mkQ" type="search" placeholder="Cari item…" value="${esc(q)}" aria-label="Cari item"></form>
+      <div class="mk-f">${[[0, 'Semua']].concat(MARKET_CUR().map((c) => [c, curName(c)])).map(([c, l]) => `<button class="${c === cur ? 'on' : ''}" data-act="go" data-href="#/market?cur=${c}${q ? '&q=' + encodeURIComponent(q) : ''}">${c ? curIcon(c, 15) : ''}${esc(l)}</button>`).join('')}</div>
+      <div class="mk-g">${list.map((l) => {
+        const pp = S.pp[l.seller_id];
+        return `<button class="mk-c" data-mk="${l.id}">
+          <span class="mk-i">${itImg(l.item_name, 44)}<span class="mk-q">x${nf(l.stock)}</span></span>
+          <b class="mk-n">${esc(l.item_name)}</b>
+          <span class="mk-sl">${esc(l.seller_name || pp?.username || '-')}${roleChips(pp, { short: true })}</span>
+          <span class="mk-p">${curIcon(l.currency_item_id, 16)}<b>${nf(l.price)}</b><small>/ item</small></span></button>`;
+      }).join('') || `<div class="card pad empty" style="grid-column:1/-1">Belum ada yang jualan${q || cur ? ' yang cocok' : ''}. Jadi yang pertama!<br><br><a class="btn s" href="#/market?tab=jual">+ Jual item</a></div>`}</div>
+      <a class="mk-fab" href="#/market?tab=jual">${ic('plus', '#000', 18)} Jual item</a>`;
+    $('mkS').onsubmit = (e) => { e.preventDefault(); location.hash = '#/market?q=' + encodeURIComponent($('mkQ').value.trim()) + (cur ? '&cur=' + cur : ''); };
+    v.onclick = (e) => { const c = e.target.closest('[data-mk]'); if (c) buySheet(list.find((x) => x.id === Number(c.dataset.mk))); };
+  }
+
+  function buySheet(l) {
+    if (!l) return;
+    const pp = S.pp[l.seller_id], mine = S.session && l.seller_id === S.session.user?.id;
+    let qty = 1;
+    const s = openSheet(`
+      <div style="padding:28px 18px 18px;display:flex;flex-direction:column;gap:14px">
+        <div class="row" style="gap:14px"><span class="mk-i" style="width:72px;height:72px">${itImg(l.item_name, 52)}</span>
+          <div style="flex:1;min-width:0"><b style="font:800 20px Outfit,sans-serif">${esc(l.item_name)}</b><br><span class="note">ID ${esc(l.item_id)} · stok ${nf(l.stock)}</span></div>
+          <button class="ib" data-close aria-label="Tutup">${ic('x', '#fff', 18)}</button></div>
+        <div class="row" style="gap:10px">${avatar(pp?.avatar_url, l.seller_name, 34)}<span style="flex:1;min-width:0"><b>${esc(l.seller_name || '-')}</b><br>${roleChips(pp)}</span></div>
+        ${l.description ? `<p style="margin:0;color:#bbb;font-size:14px;white-space:pre-line">${esc(l.description)}</p>` : ''}
+        ${mine ? `<div class="bar">${ic('info', '#aaa')}<span>Ini jualan kamu sendiri.</span></div>
+          <div class="row"><button class="btn o" style="flex:1" data-b="share">Bagikan ke chat</button><button class="btn r" style="flex:1" data-b="cancel">Batal jual</button></div>` : `
+        <div class="row qty"><span style="flex:1;color:#aaa">Jumlah</span><button class="btn s gr" data-b="-" aria-label="Kurangi">−</button><b id="bQ" style="min-width:36px;text-align:center;font-size:18px">1</b><button class="btn s gr" data-b="+" aria-label="Tambah">+</button></div>
+        <div class="rcpt"><div><span>Harga / item</span><b class="row" style="gap:6px">${curIcon(l.currency_item_id, 16)}${nf(l.price)}</b></div><div class="sep"></div>
+          <div><span>Total bayar</span><b class="row" style="gap:6px;font-size:18px">${curIcon(l.currency_item_id, 18)}<span id="bT">${nf(l.price)}</span></b></div></div>
+        <p class="note" style="margin:0">Kamu harus lagi online di game. ${esc(curName(l.currency_item_id))} dipotong dari inventory/backpack kamu, item langsung masuk.</p>
+        <button class="btn big" data-b="buy">Beli sekarang</button>`}
+        ${S.canMod && !mine ? '<button class="btn s gr" data-b="mod" style="align-self:flex-start">Hapus jualan (moderator)</button>' : ''}
+      </div>`);
+    const inner = $('sheetIn');
+    inner.onclick = async (e) => {
+      const b = e.target.closest('[data-b]'); if (!b) return;
+      const k = b.dataset.b;
+      if (k === '-' || k === '+') { qty = Math.max(1, Math.min(l.stock, qty + (k === '+' ? 1 : -1))); $('bQ').textContent = qty; $('bT').textContent = nf(qty * l.price); return; }
+      if (k === 'buy') {
+        if (!S.session) { closeSheet(); location.hash = '#/login'; return; }
+        if (!(await confirmBox('Beli item ini?', `${nf(qty)} ${esc(l.item_name)} seharga <b>${nf(qty * l.price)} ${esc(curName(l.currency_item_id))}</b>.`, 'Beli'))) return;
+        await busy(b, async () => { await API.marketBuy(l.id, qty); closeSheet(); toast('Pembelian diproses, tetap online di game ya'); location.hash = '#/market?tab=beli'; });
+      }
+      if (k === 'share') await busy(b, async () => { await API.chatSend('trade', '', l.id); closeSheet(); toast('Dibagikan ke room Jual beli'); location.hash = '#/chat?room=trade'; });
+      if (k === 'cancel' || k === 'mod') {
+        if (!(await confirmBox(k === 'mod' ? 'Hapus jualan ini?' : 'Batal jual?', 'Sisa item dibalikin ke inventory penjual saat dia online.', 'Ya, batalkan'))) return;
+        await busy(b, async () => { await API.marketCancel(l.id); closeSheet(); toast('Jualan dibatalkan'); render(); });
+      }
+    };
+    return s;
+  }
+
+  async function marketSell(v, head) {
+    if (!S.session) { v.innerHTML = head + `<div class="card pad empty">Masuk dulu buat jualan.<br><br><a class="btn s" href="#/login">Masuk</a></div>`; return; }
+    const linked = !!S.profile?.game_user_id;
+    let cur = MARKET_CUR()[0];
+    v.innerHTML = head + `
+      ${linked ? '' : `<a class="bar" href="#/sambung">${ic('link', '#ffb02e')}<span>Sambungkan akun game kamu dulu biar bisa jualan. <b>Sambungkan</b></span></a>`}
+      <form class="card pad" id="slF" style="display:flex;flex-direction:column;gap:12px">
+        <div class="row" style="gap:12px"><span class="mk-i" id="slImg" style="width:64px;height:64px;flex:none">${LOCK_PX}</span>
+          <div style="flex:1;min-width:0"><b id="slName" style="font:700 16px Outfit,sans-serif">Masukin ID item</b><br><span class="note" id="slHint">Nama item muncul otomatis</span></div></div>
+        <label class="lbl">ID item<input class="inp" id="slId" type="number" min="1" inputmode="numeric" required placeholder="Contoh: 9124"></label>
+        <div class="row"><label class="lbl" style="flex:1">Jumlah stok<input class="inp" id="slAmt" type="number" min="1" max="200" value="1" required></label>
+          <label class="lbl" style="flex:1">Harga per item<input class="inp" id="slPrice" type="number" min="1" required placeholder="0"></label></div>
+        <div class="lbl">Bayar pakai<div class="mk-f" id="slCur" style="margin:0">${MARKET_CUR().map((c) => `<button type="button" class="${c === cur ? 'on' : ''}" data-c="${c}">${curIcon(c, 15)}${esc(curName(c))}</button>`).join('')}</div></div>
+        <label class="lbl">Deskripsi (opsional)<textarea class="inp" id="slDesc" rows="2" maxlength="200" placeholder="Kondisi item, alasan jual, dll"></textarea></label>
+        <div class="rcpt"><div><span>Total kalau habis</span><b class="row" style="gap:6px" id="slTot">-</b></div>${Number(S.settings.market_tax) > 0 ? `<div><span>Pajak market</span><b>${nf(S.settings.market_tax)}%</b></div>` : ''}</div>
+        <div class="bar" style="font-size:13px;align-items:flex-start">${ic('shield', '#aaa')}<span>Biar aman, jualan kamu <b>nggak langsung tampil</b>. Pas kamu login ke game, script ngambil itemnya dari inventory/backpack kamu buat dititip. Kalau itemnya ada, jualan langsung masuk Market. Batal kapan aja, sisa item balik ke kamu.</span></div>
+        <button class="btn big" type="submit" ${linked ? '' : 'disabled'}>Pasang jualan</button>
+      </form>`;
+    const upd = () => {
+      const a = Number($('slAmt').value) || 0, p = Number($('slPrice').value) || 0;
+      $('slTot').innerHTML = a && p ? `${curIcon(cur, 16)}${nf(a * p)} ${esc(curName(cur))}` : '-';
+    };
+    let tm;
+    $('slId').oninput = () => {
+      clearTimeout(tm);
+      const id = Number($('slId').value);
+      if (!id) { $('slName').textContent = 'Masukin ID item'; $('slImg').innerHTML = LOCK_PX; return; }
+      tm = setTimeout(async () => {
+        const nm = await API.itemName(id).catch(() => null);
+        if (Number($('slId').value) !== id) return;
+        $('slName').textContent = nm || 'Item #' + id;
+        $('slHint').textContent = nm ? 'ID ' + id : 'Nama belum ada di database (/webitems), tetap bisa dijual';
+        $('slImg').innerHTML = nm ? itImg(nm, 46) : LOCK_PX; hydrateWiki($('slImg'));
+      }, 350);
+    };
+    $('slAmt').oninput = upd; $('slPrice').oninput = upd;
+    $('slCur').onclick = (e) => { const b = e.target.closest('[data-c]'); if (!b) return; cur = Number(b.dataset.c); $('slCur').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); upd(); };
+    $('slF').onsubmit = async (e) => {
+      e.preventDefault();
+      await busy($('slF').querySelector('[type=submit]'), async () => {
+        await API.marketCreate(Number($('slId').value), Number($('slAmt').value), Number($('slPrice').value), cur, $('slDesc').value.trim());
+        toast('Jualan dipasang, segera login ke game ya');
+        location.hash = '#/market?tab=saya';
+      });
+    };
+  }
+
+  async function marketMine(v, head) {
+    const list = arr(await API.myListings());
+    v.innerHTML = head + `
+      <section class="card"><div class="cb" style="padding-top:4px;padding-bottom:4px">${list.map((l) => `<div class="li">
+        <span class="mk-i" style="width:46px;height:46px;flex:none">${itImg(l.item_name, 32)}</span>
+        <span class="t"><b>${esc(l.item_name)}</b><small class="row" style="gap:6px">${curIcon(l.currency_item_id, 14)}${nf(l.price)} / item · ${l.status === 'active' ? 'sisa ' + nf(l.stock) + ' dari ' + nf(l.amount) : nf(l.amount) + ' item'}</small>
+          ${stChip(LST[l.status] || [l.status, 's-x'])}${l.note && ['rejected', 'cancelled'].includes(l.status) ? `<small style="color:#888">${esc(l.note)}</small>` : ''}</span>
+        ${['pending', 'active'].includes(l.status) ? `<button class="btn s o" data-cx="${l.id}">Batal</button>` : ''}</div>`).join('') || '<p class="empty">Kamu belum pernah jualan. <a href="#/market?tab=jual" style="text-decoration:underline">Jual item</a></p>'}</div></section>
+      ${list.some((l) => ['pending', 'processing', 'cancel_pending'].includes(l.status)) ? `<p class="note">Ada jualan yang nunggu kamu login ke game. Halaman ini update sendiri.</p>` : ''}`;
+    v.onclick = async (e) => {
+      const b = e.target.closest('[data-cx]'); if (!b) return;
+      if (!(await confirmBox('Batal jual?', 'Kalau item udah dititip, sisanya dibalikin ke inventory kamu saat online.', 'Batalkan'))) return;
+      await busy(b, async () => { await API.marketCancel(Number(b.dataset.cx)); toast('Jualan dibatalkan'); render(); });
+    };
+    S.onMarketNotif = () => { if (S.query.get('tab') === 'saya') render(); };
+    if (list.some((l) => ['pending', 'processing', 'cancel_pending', 'returning'].includes(l.status))) S.timers.push(setTimeout(() => { if (S.route === 'market' && S.query.get('tab') === 'saya') render(); }, 15000));
+  }
+
+  async function marketHistory(v, head) {
+    const list = arr(await API.myTrades()), me = S.session?.user?.id;
+    v.innerHTML = head + `
+      <section class="card"><div class="cb" style="padding-top:4px;padding-bottom:4px">${list.map((t) => { const buy = t.buyer_id === me; return `<div class="li">
+        <span class="mk-i" style="width:46px;height:46px;flex:none">${itImg(t.item_name, 32)}</span>
+        <span class="t"><b>${buy ? 'Beli' : 'Jual'} ${nf(t.qty)} ${esc(t.item_name)}</b>
+          <small class="row" style="gap:6px">${curIcon(t.currency_item_id, 14)}${buy ? '-' + nf(t.total) : '+' + nf(t.payout)} · ${buy ? 'dari ' + esc(t.seller_name || '-') : 'ke ' + esc(t.buyer_name || '-')} · ${ago(t.created_at)}</small>
+          ${stChip((buy ? TRS : TRS_SELL)[t.status] || [t.status, 's-x'])}${t.status === 'failed' && t.note ? `<small style="color:#888">${esc(t.note)}</small>` : ''}</span></div>`; }).join('') || '<p class="empty">Belum ada riwayat jual beli.</p>'}</div></section>`;
+    S.onMarketNotif = () => { if (S.query.get('tab') === 'beli') render(); };
+  }
+
+  // ================================================================ CHAT
+  const ROOMS = [['global', 'Global'], ['trade', 'Jual beli'], ['event', 'Event'], ['help', 'Bantuan']];
+  async function viewChat(v) {
+    await settings();
+    const room = ROOMS.some((r) => r[0] === S.query.get('room')) ? S.query.get('room') : 'global';
+    const msgs = arr(await API.chat(room));
+    await ensurePP(msgs.map((m) => m.user_id).concat(S.session ? [S.session.user?.id] : []));
+    const lids = [...new Set(msgs.map((m) => m.listing_id).filter(Boolean))];
+    const L = {};
+    await Promise.all(lids.map(async (id) => { L[id] = await API.listing(id); }));
+    const me = S.session?.user?.id;
+    const canPost = S.session && (room !== 'event' || S.canMod) && (S.settings.chat_on !== false || S.canMod);
+    const needLink = S.session && S.settings.chat_need_link !== false && !S.profile?.game_user_id && !S.canMod;
+    const card = (l) => !l ? '' : `<button class="cm-card" data-ls="${l.id}"><span class="mk-i" style="width:38px;height:38px">${itImg(l.item_name, 28)}</span>
+      <span style="flex:1;min-width:0;text-align:left"><b>${esc(l.item_name)}</b><small class="row" style="gap:5px">${curIcon(l.currency_item_id, 13)}${nf(l.price)} · ${l.status === 'active' && l.stock > 0 ? 'stok ' + nf(l.stock) : 'udah nggak tersedia'}</small></span>${ic('chev', '#777', 16)}</button>`;
+    const bubble = (m) => {
+      if (!m.user_id) return `<div class="cm-sys" data-id="${m.id}">${ic('gift', '#f5c44e', 14)} ${esc(m.body)}</div>`;
+      const pp = S.pp[m.user_id], mine = m.user_id === me;
+      const t = new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      return `<div class="cm${mine ? ' me' : ''}" data-id="${m.id}">${avatar(pp?.avatar_url, pp?.username, 32)}
+        <div class="cm-b"><div class="cm-w"><b>${esc(pp?.username || 'Pemain')}</b>${roleChips(pp, { short: true })}<small>${t}</small>
+          ${!m.deleted && (mine || S.canMod) ? `<button class="cm-more" data-more="${m.id}" aria-label="Pilihan pesan">⋯</button>` : ''}</div>
+          ${m.deleted ? '<i class="cm-del">Pesan dihapus</i>' : `${m.body && m.body !== '🛒' ? `<p>${esc(m.body)}</p>` : ''}${card(L[m.listing_id])}`}</div></div>`;
+    };
+    v.style.paddingBottom = '150px';
+    v.innerHTML = `
+      <div class="ch-h"><h1 class="h1">Chat</h1><span class="pill" id="chOn">${nf((await API.serverStatus().catch(() => null))?.online_players || 0)} online di game</span></div>
+      <div class="tabs ch-tabs">${ROOMS.map(([k, l]) => `<button class="${k === room ? 'on' : ''}" data-act="go" data-href="#/chat?room=${k}">${l}</button>`).join('')}</div>
+      ${room === 'event' ? '<p class="note" style="margin:0">Room Event cuma staff yang bisa nulis.</p>' : room === 'trade' ? '<p class="note" style="margin:0">Pamerin jualan kamu di sini. Transaksi tetap lewat Market biar aman.</p>' : ''}
+      <div class="ch-list" id="chList">${msgs.map(bubble).join('') || '<p class="empty">Belum ada pesan. Sapa duluan!</p>'}</div>
+      <form class="ch-in" id="chF">${!S.session ? `<a class="btn s" href="#/login" style="flex:1">Masuk buat ikut chat</a>`
+        : needLink ? `<a class="btn s o" href="#/sambung" style="flex:1">Sambungkan akun game buat chat</a>`
+        : !canPost ? `<span class="note" style="flex:1;text-align:center">${room === 'event' ? 'Cuma staff yang bisa nulis di sini' : 'Chat lagi ditutup admin'}</span>`
+        : `<input id="chT" maxlength="300" autocomplete="off" placeholder="Tulis pesan…" aria-label="Tulis pesan"><button class="ch-send" aria-label="Kirim">${ic('send', '#000', 18)}</button>`}</form>`;
+    const list = $('chList');
+    const toBottom = () => { list.lastElementChild?.scrollIntoView({ block: 'end' }); window.scrollTo(0, document.body.scrollHeight); };
+    setTimeout(toBottom, 60);
+    const f = $('chF');
+    if ($('chT')) f.onsubmit = async (e) => {
+      e.preventDefault();
+      const txt = $('chT').value.trim(); if (!txt) return;
+      const btn = f.querySelector('.ch-send'); btn.disabled = true;
+      try { await API.chatSend(room, txt); $('chT').value = ''; } catch (er) { toast(er.message, true); } finally { btn.disabled = false; $('chT').focus(); }
+    };
+    v.onclick = async (e) => {
+      const c = e.target.closest('[data-ls]');
+      if (c) { const l = L[c.dataset.ls] || await API.listing(Number(c.dataset.ls)); if (l && l.status === 'active' && l.stock > 0) { await ensurePP([l.seller_id]); buySheet(l); } else toast('Jualan ini udah nggak tersedia', true); return; }
+      const mb = e.target.closest('[data-more]'); if (!mb) return;
+      const m = msgs.find((x) => x.id === Number(mb.dataset.more)); if (!m) return;
+      const pp = S.pp[m.user_id], mine = m.user_id === me;
+      modal(`<h3 style="font-size:17px;margin:0">Pesan dari ${esc(pp?.username || 'pemain')}</h3>
+        <p style="margin:0;color:#aaa;font-size:14px">${esc(m.body)}</p>
+        <button class="btn r" id="cmDel">Hapus pesan</button>
+        ${S.canMod && !mine ? `<div class="row" style="gap:6px;flex-wrap:wrap">${[[10, '10 menit'], [60, '1 jam'], [1440, '1 hari']].map(([n, l]) => `<button class="btn s o" style="flex:1" data-mute="${n}">Mute ${l}</button>`).join('')}</div>
+          <input class="inp" id="cmWhy" placeholder="Alasan mute (opsional)">` : ''}
+        <button class="btn gr" data-act="closeModal">Tutup</button>`);
+      $('cmDel').onclick = () => busy($('cmDel'), async () => { await API.chatDelete(m.id); closeModal(); toast('Pesan dihapus'); });
+      $('modalBox').querySelectorAll('[data-mute]').forEach((b) => (b.onclick = () => busy(b, async () => { await API.chatMute(m.user_id, Number(b.dataset.mute), $('cmWhy').value.trim()); closeModal(); toast((pp?.username || 'Pemain') + ' di-mute'); })));
+    };
+    // pesan baru langsung muncul
+    const onMsg = async (m, type) => {
+      if (S.route !== 'chat' || !m || m.room !== room) return;
+      const old = list.querySelector(`[data-id="${m.id}"]`);
+      if (m.user_id) await ensurePP([m.user_id]);
+      if (m.listing_id && !L[m.listing_id]) L[m.listing_id] = await API.listing(m.listing_id);
+      const i = msgs.findIndex((x) => x.id === m.id);
+      if (i >= 0) msgs[i] = m; else msgs.push(m);
+      const html = bubble(m);
+      if (old) old.outerHTML = html;
+      else { const em = list.querySelector('.empty'); if (em) em.remove(); list.insertAdjacentHTML('beforeend', html); hydrateWiki(list.lastElementChild); const near = window.innerHeight + window.scrollY > document.body.scrollHeight - 260; if (near || m.user_id === me) toBottom(); }
+    };
+    let stop = null;
+    try { stop = API.onChat(room, onMsg); } catch (er) {}
+    S.cleanup.push(() => stop && stop());
+    // cadangan: cek pesan baru tiap 6 detik (kalau realtime belum nyala)
+    let lastId = msgs.length ? msgs[msgs.length - 1].id : 0;
+    S.timers.push(setInterval(async () => {
+      if (document.hidden || S.route !== 'chat') return;
+      try { const l = arr(await API.chat(room)); for (const m of l) { if (m.id > lastId || !msgs.some((x) => x.id === m.id && x.deleted === m.deleted)) await onMsg(m); } if (l.length) lastId = Math.max(lastId, l[l.length - 1].id); } catch (er) {}
+    }, 6000));
+  }
+
+  // ================================================================ ADMIN: ROLE
+  async function admRoles(box) {
+    const list = arr(await API.roles());
+    const editId = S.query.get('edit');
+    const cur = list.find((r) => String(r.id) === editId) || { name: '', color: '#f472b6', game_role: null, can_moderate: false, sort: list.length + 1 };
+    const colors = ['#ff4040', '#f5c44e', '#ff6b6b', '#f472b6', '#c79bff', '#8fb6ff', '#4cc9ff', '#4ade80', '#ff9f5a', '#9a9a9a'];
+    let color = cur.color, kind = cur.game_role != null ? 'game' : 'web';
+    const chip = (r) => roleChips(r.game_role != null ? { game_role_name: r.name, game_role_color: r.color } : { badge_name: r.name, badge_color: r.color });
+    box.innerHTML = `
+      <section class="card pad" style="display:flex;flex-direction:column;gap:8px">
+        <b style="font:700 16px Outfit,sans-serif">Cara kerja role</b>
+        <p class="note" style="margin:0"><b>Founder</b> = akun kamu (pemilik). <b>Role game</b> otomatis kebaca dari role pemain di game (Mod, Dev, Super Dev, dll) sesuai angka level role-nya. <b>Role web</b> (Designer, VIP, dll) dipasang manual ke member lewat tab Member.</p>
+      </section>
+      <section class="card"><div class="ch"><b>Daftar Role</b><a class="btn s" href="#/admin?tab=roles">+ Baru</a></div>
+        <div class="cb" style="padding-top:2px;padding-bottom:2px">
+          <div class="li">${roleChips({ web_role: 'owner' })}<span class="t"><small>Bawaan, akun pemilik</small></span></div>
+          ${list.map((r, i) => `<div class="li"><span style="display:flex;flex-direction:column;gap:2px"><button class="btn s gr" style="min-height:22px;width:30px;padding:0" data-rmv="${i}" data-d="-1" aria-label="Naikkan ${esc(r.name)}" ${i === 0 ? 'disabled' : ''}>▲</button><button class="btn s gr" style="min-height:22px;width:30px;padding:0" data-rmv="${i}" data-d="1" aria-label="Turunkan ${esc(r.name)}" ${i === list.length - 1 ? 'disabled' : ''}>▼</button></span>${chip(r)}<span class="t"><small>${r.game_role != null ? 'Role game · level ' + esc(r.game_role) : 'Role web'}${r.can_moderate ? ' · bisa moderasi' : ''}</small></span><a class="btn s o" href="#/admin?tab=roles&edit=${r.id}">Edit</a></div>`).join('') || '<p class="empty">Belum ada role. Tambah di bawah.</p>'}
+          <p class="note" style="margin:6px 0">Tiap pemain cuma nampilin <b>1 role paling tinggi</b>. Urutan di atas = paling tinggi. Founder dan Admin selalu paling atas.</p>
+        </div></section>
+      <form class="card pad" id="rlF" style="display:flex;flex-direction:column;gap:12px">
+        <b style="font:700 16px Outfit,sans-serif">${cur.id ? 'Edit Role' : 'Tambah Role'}</b>
+        <label class="lbl">Nama role<input class="inp" id="rlName" required maxlength="24" value="${esc(cur.name)}" placeholder="Contoh: Super Dev, Designer"></label>
+        <div class="lbl">Jenis<div class="mk-f" id="rlKind" style="margin:0"><button type="button" class="${kind === 'game' ? 'on' : ''}" data-k="game">Role game</button><button type="button" class="${kind === 'web' ? 'on' : ''}" data-k="web">Role web</button></div></div>
+        <label class="lbl" id="rlLvlBox" style="${kind === 'game' ? '' : 'display:none'}">Level role di game<input class="inp" id="rlLvl" type="number" min="1" value="${esc(cur.game_role ?? '')}" placeholder="Angka role, contoh 51"></label>
+        <p class="note" id="rlLvlHint" style="margin-top:-6px;${kind === 'game' ? '' : 'display:none'}">Angka ini sama kayak level role di server kamu (yang dipakai <code>hasRole</code>). Cek di Panel Admin → Member: role game pemain kebaca setelah dia online.</p>
+        <div class="lbl">Warna<div class="row" style="flex-wrap:wrap;gap:8px" id="rlCol">${colors.map((c) => `<button type="button" class="sw${c === color ? ' on' : ''}" style="background:${c}" data-c="${c}" aria-label="Warna ${c}"></button>`).join('')}<input type="color" id="rlPick" value="${esc(color)}" aria-label="Warna lain" style="width:34px;height:34px;border:0;background:none;padding:0"></div></div>
+        <label class="row" style="gap:10px;font-size:14px;cursor:pointer"><input type="checkbox" id="rlMod" ${cur.can_moderate ? 'checked' : ''} style="width:18px;height:18px;accent-color:#ff4040">Bisa moderasi (hapus chat, mute, hapus jualan market)</label>
+        <div class="lbl">Contoh<div id="rlPrev">${chip(cur)}</div></div>
+        <div class="row"><button class="btn" style="flex:1" type="submit">Simpan Role</button>${cur.id ? '<button type="button" class="btn r" id="rlDel">Hapus</button>' : ''}</div>
+      </form>`;
+    const prev = () => { $('rlPrev').innerHTML = chip({ name: $('rlName').value || 'Nama role', color, game_role: kind === 'game' ? 1 : null }); };
+    $('rlName').oninput = prev;
+    box.querySelectorAll('[data-rmv]').forEach((b) => (b.onclick = () => busy(b, async () => {
+      const i = +b.dataset.rmv, j = i + +b.dataset.d, o = list.slice(); [o[i], o[j]] = [o[j], o[i]];
+      for (let k = 0; k < o.length; k++) if (o[k].sort !== k + 1) await API.save('roles', { id: o[k].id, sort: k + 1 });
+      S.pp = {}; admRoles(box);
+    })));
+    $('rlKind').onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; kind = b.dataset.k; $('rlKind').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); $('rlLvlBox').style.display = $('rlLvlHint').style.display = kind === 'game' ? '' : 'none'; prev(); };
+    $('rlCol').onclick = (e) => { const b = e.target.closest('[data-c]'); if (!b) return; color = b.dataset.c; $('rlCol').querySelectorAll('.sw').forEach((x) => x.classList.toggle('on', x === b)); prev(); };
+    $('rlPick').oninput = () => { color = $('rlPick').value; $('rlCol').querySelectorAll('.sw').forEach((x) => x.classList.remove('on')); prev(); };
+    if ($('rlDel')) $('rlDel').onclick = async () => { if (await confirmBox('Hapus role?', esc(cur.name) + ' dicabut dari semua member.', 'Hapus')) await busy($('rlDel'), async () => { await API.remove('roles', cur.id); toast('Role dihapus'); location.hash = '#/admin?tab=roles'; }); };
+    $('rlF').onsubmit = async (e) => {
+      e.preventDefault();
+      const lvl = Number($('rlLvl').value);
+      if (kind === 'game' && !(lvl > 0)) return toast('Isi level role game', true);
+      await busy($('rlF').querySelector('[type=submit]'), async () => {
+        await API.save('roles', { ...(cur.id ? { id: cur.id } : {}), name: $('rlName').value.trim(), color, game_role: kind === 'game' ? lvl : null, can_moderate: $('rlMod').checked, sort: cur.sort || list.length + 1 });
+        toast('Role disimpan'); location.hash = '#/admin?tab=roles'; if (!cur.id) admRoles(box);
+      });
+    };
+  }
+
   // ---------------------------------------------------------------- actions
   const actions = {
     openDrawer: () => { drawer(); $('drawer').classList.add('show'); },
+    notifs: () => toggleNotifPanel(),
     idcard: () => showIdCard(S.cache.rank),
     installApp: () => { $('drawer').classList.remove('show'); installApp(); },
     closeDrawer: () => $('drawer').classList.remove('show'),
     closeModal,
+    authTab: (b) => { if (b.classList.contains('on')) return; const tg = b.parentNode; tg.style.setProperty('--i', b.dataset.i); tg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); S.noUnfold = true; setTimeout(() => { location.hash = b.dataset.href; }, 260); },
     back: () => (history.length > 1 ? history.back() : (location.hash = '#/')),
     go: (b) => (location.hash = b.dataset.href),
     reload: () => render(),

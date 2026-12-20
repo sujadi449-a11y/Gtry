@@ -93,6 +93,50 @@
       async serverStatus() { const r = await sb.from('server_status').select('*').maybeSingle(); return r.error ? null : r.data; },
       async staff() { const r = await sb.from('staff').select('*').order('sort').order('id'); fail(r.error); return r.data; },
       async events() { const r = await sb.from('events').select('*').order('sort').order('id', { ascending: false }); fail(r.error); return r.data; },
+      // role & profil publik
+      async publicProfiles(ids) {
+        ids = [...new Set(ids.filter(Boolean))]; if (!ids.length) return [];
+        const r = await sb.from('public_profiles').select('*').in('id', ids); fail(r.error); return r.data;
+      },
+      async roles() { const r = await sb.from('roles').select('*').order('sort').order('id'); return r.error ? [] : r.data; },
+      async setBadge(user, role) { fail((await sb.rpc('admin_set_badge', { p_user: user, p_role: role })).error); },
+      async canModerate() { const r = await sb.rpc('can_moderate'); return !r.error && !!r.data; },
+      // notifikasi
+      async notifs() {
+        const id = await uid(); if (!id) return [];
+        const r = await sb.from('notifications').select('*').eq('user_id', id).order('id', { ascending: false }).limit(30); return r.error ? [] : r.data;
+      },
+      async notifReadAll() { await sb.rpc('notif_read_all'); },
+      async onNotif(cb) {
+        const id = await uid(); if (!id) return;
+        if (this._nch) sb.removeChannel(this._nch);
+        this._nch = sb.channel('notif-' + id).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + id }, (p) => cb(p.new)).subscribe();
+      },
+      // market
+      async market(o) {
+        let q = sb.from('market_listings').select('*').eq('status', 'active').gt('stock', 0).order('id', { ascending: false }).limit(60);
+        if (o && o.q) q = q.ilike('item_name', '%' + o.q.replace(/[%_]/g, '') + '%');
+        if (o && o.cur) q = q.eq('currency_item_id', o.cur);
+        const r = await q; fail(r.error); return r.data;
+      },
+      async listing(id) { const r = await sb.from('market_listings').select('*').eq('id', id).maybeSingle(); return r.error ? null : r.data; },
+      async myListings() { const r = await sb.from('market_listings').select('*').eq('seller_id', await uid()).order('id', { ascending: false }).limit(40); fail(r.error); return r.data; },
+      async myTrades() {
+        const id = await uid();
+        const r = await sb.from('market_trades').select('*').or('buyer_id.eq.' + id + ',seller_id.eq.' + id).order('id', { ascending: false }).limit(40); fail(r.error); return r.data;
+      },
+      async marketCreate(item, amount, price, cur, desc) { const r = await sb.rpc('market_create', { p_item: item, p_amount: amount, p_price: price, p_currency: cur, p_desc: desc || null }); fail(r.error); return r.data; },
+      async marketCancel(id) { fail((await sb.rpc('market_cancel', { p_id: id })).error); },
+      async marketBuy(id, qty) { const r = await sb.rpc('market_buy', { p_id: id, p_qty: qty }); fail(r.error); return r.data; },
+      // chat
+      async chat(room) { const r = await sb.from('chat_messages').select('*').eq('room', room).order('id', { ascending: false }).limit(60); fail(r.error); return r.data.reverse(); },
+      async chatSend(room, body, listing) { const r = await sb.rpc('chat_send', { p_room: room, p_body: body, p_listing: listing || null }); fail(r.error); return r.data; },
+      async chatDelete(id) { fail((await sb.rpc('chat_delete', { p_id: id })).error); },
+      async chatMute(user, minutes, reason) { fail((await sb.rpc('chat_mute', { p_user: user, p_minutes: minutes, p_reason: reason || null })).error); },
+      onChat(room, cb) {
+        const ch = sb.channel('chat-' + room + '-' + Date.now()).on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages', filter: 'room=eq.' + room }, (p) => cb(p.new, p.eventType)).subscribe();
+        return () => sb.removeChannel(ch);
+      },
 
       // admin
       async adminOrders(statuses) {
@@ -137,7 +181,7 @@
     const D = {
       profile: { id: 'demo', username: 'JAD', avatar_url: null, whatsapp: '', role: 'owner', game_user_id: 77, growid: 'JAD', linked_at: new Date().toISOString(), created_at: new Date().toISOString() },
       stats: { game_user_id: 77, growid: 'JAD', role_level: 1, level: 52, gems: 125000, playtime: 309600, coins: 120,
-        locks: [{ id: 7188, name: 'Blue Gem Lock', count: 0 }, { id: 1796, name: 'Diamond Lock', count: 34 }, { id: 242, name: 'World Lock', count: 50 }],
+        locks: [{ id: 8470, name: 'Pixel Gem Lock', count: 2 }, { id: 7188, name: 'Blue Gem Lock', count: 6 }, { id: 1796, name: 'Diamond Lock', count: 34 }, { id: 242, name: 'World Lock', count: 50 }],
         lock_value: 3450, inventory: [{ id: 1, name: 'Contoh Item', count: 1 }], online: true, updated_at: new Date().toISOString() },
       settings: { id: 1, coin_item_id: 0, wa_number: '085126547496', qris_url: null,
         packages: [{ coin: 10, price: 5000 }, { coin: 25, price: 12000 }, { coin: 50, price: 22000 }, { coin: 100, price: 40000 }, { coin: 250, price: 95000 }, { coin: 500, price: 180000 }], coin_price: 450, coin_min: 5, coin_max: 5000, bonus_every: 10, bonus_amount: 1,
@@ -182,7 +226,31 @@
       ].map((x, i) => ({ id: i + 1, chest_id: x[0], name: x[1], item_id: x[2], amount: x[3], rarity: x[4], weight: x[5], image_url: null })),
       gpull: [], gfeed: [{ growid: 'Contoh1', item_name: 'Blue Gem Lock', rarity: 'M', chest_name: 'Peti Mitos', created_at: new Date(Date.now() - 600000).toISOString() }]
     };
-    const tables = { shop_items: D.shop, events: D.events, staff: D.staff, gacha_chests: D.gchest, gacha_items: D.gitem };
+    const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
+    D.roles = [{ id: 1, name: 'Super Dev', color: '#ff6b6b', game_role: 51, can_moderate: true, sort: 1 }, { id: 2, name: 'Moderator', color: '#4ade80', game_role: 40, can_moderate: true, sort: 2 },
+      { id: 3, name: 'Designer', color: '#f472b6', game_role: null, can_moderate: false, sort: 3 }, { id: 4, name: 'VIP', color: '#f5c44e', game_role: null, can_moderate: false, sort: 4 }];
+    D.users[0].game_role = 51; D.users[1].badge_role = 4; D.users[2].game_role = 40; D.users[3].badge_role = 3;
+    D.fake = {};
+    D.names = { 2: 'Dirt', 10: 'Rock', 1: 'Contoh Item', 9124: 'Shadow Wings', 5480: 'Rayman Fist', 1956: 'Dragon Hand', 7188: 'Blue Gem Lock' };
+    D.lists = [
+      { id: 501, seller_id: 'u2', seller_name: 'PEMAIN', item_id: 9124, item_name: 'Shadow Wings', amount: 1, stock: 1, price: 350, currency_item_id: 0, description: 'Wings sayap hitam, jarang ada.', status: 'active', created_at: ago(30) },
+      { id: 502, seller_id: 'u3', seller_name: 'VANESA', item_id: 5480, item_name: 'Rayman Fist', amount: 3, stock: 3, price: 2, currency_item_id: 7188, description: null, status: 'active', created_at: ago(80) },
+      { id: 503, seller_id: 'u5', seller_name: 'KAI', item_id: 1956, item_name: 'Dragon Hand', amount: 2, stock: 2, price: 1, currency_item_id: 8470, description: 'Nyembur api pas punch.', status: 'active', created_at: ago(140) },
+      { id: 504, seller_id: 'u2', seller_name: 'PEMAIN', item_id: 2, item_name: 'Dirt', amount: 200, stock: 200, price: 1, currency_item_id: 0, description: 'Buat bangun world.', status: 'active', created_at: ago(300) }];
+    D.trades = [];
+    D.notifs = [{ id: 1, kind: 'ok', title: 'Selamat datang di GTRY!', body: 'Sambungkan akun game kamu biar bisa top up, gacha, dan jualan di Market.', link: '#/sambung', read: false, created_at: ago(60) }];
+    D.chat = [
+      { id: 1, room: 'global', user_id: null, body: 'VEN baru aja dapet Pixel Gem Lock dari Peti Rahasia!', created_at: ago(12) },
+      { id: 2, room: 'global', user_id: 'u2', body: 'gg wp, ada yang mau tukeran wings?', created_at: ago(10) },
+      { id: 3, room: 'global', user_id: 'u3', body: 'aku jual nih, cek ya', listing_id: 501, created_at: ago(9) },
+      { id: 4, room: 'global', user_id: 'demo', body: 'jangan lupa event Bansos malam ini ya', created_at: ago(5) },
+      { id: 5, room: 'trade', user_id: 'u5', body: 'jual Dragon Hand murah, cek market', listing_id: 503, created_at: ago(20) },
+      { id: 6, room: 'event', user_id: 'demo', body: 'Event Bansos mulai jam 8 malam! Jangan lupa login ya.', created_at: ago(90) }];
+    D.chatCb = {};
+    D.settings.market_on = true; D.settings.market_tax = 0; D.settings.market_max_listings = 10; D.settings.chat_on = true; D.settings.chat_need_link = true;
+    D.settings.chat_badwords = ['anjing', 'bangsat', 'goblok', 'tolol'];
+    const notif = (kind, title, body, link) => { const n = { id: ++nextId, kind, title, body, link, read: false, created_at: new Date().toISOString() }; D.notifs.unshift(n); if (D.onN) D.onN(n); };
+    const tables = { shop_items: D.shop, events: D.events, staff: D.staff, gacha_chests: D.gchest, gacha_items: D.gitem, roles: D.roles };
     return {
       demo: true,
       async session() { return session; },
@@ -259,6 +327,83 @@
       async setGacha(id, status) { await wait(); D.gpull.find((p) => p.id === id).status = status; },
       async staff() { return D.staff.slice().sort((a, b) => a.sort - b.sort); },
       async events() { return D.events; },
+      async publicProfiles(ids) {
+        return ids.map((id) => { const u = D.users.find((x) => x.id === id) || D.fake[id]; if (!u) return null;
+          const br = D.roles.find((r) => r.id === u.badge_role), gr = D.roles.find((r) => r.game_role && r.game_role === u.game_role);
+          return { id, username: u.username, avatar_url: u.avatar_url || null, growid: u.growid, web_role: u.role, badge_name: br?.name || null, badge_color: br?.color || null,
+            game_role_name: gr?.name || u.game_role_name || null, game_role_color: gr?.color || '#9a9a9a', badge_sort: br?.sort, game_role_sort: gr?.sort, level: u.level || 1, online: true }; }).filter(Boolean);
+      },
+      async roles() { return D.roles.slice().sort((a, b) => a.sort - b.sort || a.id - b.id); },
+      async setBadge(user, role) { await wait(); D.users.find((u) => u.id === user).badge_role = role; },
+      async canModerate() { return ['owner', 'admin'].includes(D.profile.role); },
+      async notifs() { return D.notifs.slice(0, 30); },
+      async notifReadAll() { D.notifs.forEach((n) => (n.read = true)); },
+      onNotif(cb) { D.onN = cb; },
+      async market(o) {
+        await wait(150);
+        return D.lists.filter((l) => l.status === 'active' && l.stock > 0 && (!o?.q || l.item_name.toLowerCase().includes(o.q.toLowerCase())) && (!o?.cur || l.currency_item_id === o.cur)).sort((a, b) => b.id - a.id);
+      },
+      async listing(id) { return D.lists.find((l) => l.id === id) || null; },
+      async myListings() { return D.lists.filter((l) => l.seller_id === 'demo').sort((a, b) => b.id - a.id); },
+      async myTrades() { return D.trades.filter((t) => t.buyer_id === 'demo' || t.seller_id === 'demo').sort((a, b) => b.id - a.id); },
+      async marketCreate(item, amount, price, cur, desc) {
+        await wait();
+        if (!D.profile.game_user_id) throw new Error('Sambungkan akun game kamu dulu (menu Akun)');
+        if (![0, 7188, 8470].includes(cur)) throw new Error('Bayaran cuma bisa Coin, BGL, atau PGL');
+        if (!(item > 0)) throw new Error('ID item nggak valid');
+        if ([242, 1796, 7188, 8470].includes(item)) throw new Error('Lock nggak bisa dijual di market');
+        if (!(amount >= 1 && amount <= 200)) throw new Error('Jumlah stok 1 sampai 200');
+        if (!(price >= 1)) throw new Error('Harga nggak valid');
+        const l = { id: ++nextId, seller_id: 'demo', seller_game_id: 77, seller_name: 'JAD', item_id: item, item_name: D.names[item] || 'Item #' + item, amount, stock: 0, price, currency_item_id: cur, description: desc || null, status: 'pending', created_at: new Date().toISOString() };
+        D.lists.push(l);
+        notif('wait', 'Item kamu sedang diproses', amount + ' ' + l.item_name + ' lagi nunggu dicek. Segera login ke game biar prosesnya lebih cepat ya!', '#/market?tab=saya');
+        setTimeout(() => { l.status = 'processing'; }, 3000);
+        setTimeout(() => { l.status = 'active'; l.stock = amount; notif('ok', 'Item berhasil masuk Market!', amount + ' ' + l.item_name + ' udah tampil di Market. Semoga cepat laku, terima kasih udah jualan di GTRY!', '#/market?tab=saya'); }, 7000);
+        return l.id;
+      },
+      async marketCancel(id) {
+        await wait(); const l = D.lists.find((x) => x.id === id);
+        if (l.status === 'pending') { l.status = 'cancelled'; return; }
+        if (l.status !== 'active') throw new Error('Jualan ini nggak bisa dibatalkan sekarang');
+        l.status = 'cancel_pending'; notif('wait', 'Jualan dibatalkan', 'Sisa ' + l.stock + ' ' + l.item_name + ' bakal dibalikin ke inventory kamu saat kamu online.', '#/market?tab=saya');
+        setTimeout(() => { l.status = 'cancelled'; l.stock = 0; notif('ok', 'Item dibalikin', l.item_name + ' udah balik ke inventory kamu.', '#/market?tab=saya'); }, 5000);
+      },
+      async marketBuy(id, qty) {
+        await wait(); const l = D.lists.find((x) => x.id === id);
+        if (!l || l.status !== 'active') throw new Error('Jualan ini udah nggak tersedia');
+        if (l.seller_id === 'demo') throw new Error('Nggak bisa beli jualan sendiri');
+        if (!(qty >= 1 && qty <= l.stock)) throw new Error('Stok sisa ' + l.stock);
+        const tot = l.price * qty, bal = l.currency_item_id === 0 ? D.stats.coins : (D.stats.locks.find((x) => x.id === l.currency_item_id)?.count || 0);
+        if (bal < tot) throw new Error('Saldo kamu kurang. Butuh ' + tot + ', kamu punya ' + bal);
+        l.stock -= qty;
+        const t = { id: ++nextId, listing_id: id, buyer_id: 'demo', buyer_name: 'JAD', seller_id: l.seller_id, seller_name: l.seller_name, item_id: l.item_id, item_name: l.item_name, qty, currency_item_id: l.currency_item_id, total: tot, tax: 0, payout: tot, status: 'pending', created_at: new Date().toISOString() };
+        D.trades.push(t);
+        notif('wait', 'Pembelian diproses', qty + ' ' + l.item_name + ' lagi diproses. Tetap online di game ya!', '#/market?tab=beli');
+        setTimeout(() => { t.status = 'paid'; if (l.currency_item_id === 0) D.stats.coins -= tot; if (!l.stock) l.status = 'sold'; notif('ok', 'Item masuk!', qty + ' ' + l.item_name + ' udah masuk ke inventory kamu. Terima kasih!', '#/market?tab=beli'); }, 4000);
+        return t.id;
+      },
+      async chat(room) { return D.chat.filter((m) => m.room === room).slice(-60); },
+      async chatSend(room, body, listing) {
+        await wait(120);
+        if (room === 'event' && !['owner', 'admin'].includes(D.profile.role)) throw new Error('Room Event cuma buat staff');
+        let txt = String(body || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+        if (!txt && !listing) throw new Error('Pesan kosong');
+        D.settings.chat_badwords.forEach((w) => { txt = txt.replace(new RegExp(w, 'gi'), '*'.repeat(w.length)); });
+        const m = { id: ++nextId, room, user_id: 'demo', body: txt || '🛒', listing_id: listing || null, deleted: false, created_at: new Date().toISOString() };
+        D.chat.push(m); (D.chatCb[room] || []).forEach((cb) => cb(m, 'INSERT')); return m.id;
+      },
+      async chatDelete(id) { await wait(); const m = D.chat.find((x) => x.id === id); m.deleted = true; m.body = '-'; (D.chatCb[m.room] || []).forEach((cb) => cb(m, 'UPDATE')); },
+      async chatMute() { await wait(); },
+      onChat(room, cb) {
+        (D.chatCb[room] = D.chatCb[room] || []).push(cb);
+        const t = setInterval(() => {
+          if (room !== 'global' || Math.random() > 0.35) return;
+          const who = ['u2', 'u3', 'u5'][Math.floor(Math.random() * 3)], says = ['ada yang jual wings?', 'gg', 'bansos jam berapa beb', 'aku baru dapet PGL dari gacha', 'wkwk mantap'];
+          const m = { id: ++nextId, room, user_id: who, body: says[Math.floor(Math.random() * says.length)], listing_id: null, deleted: false, created_at: new Date().toISOString() };
+          D.chat.push(m); cb(m, 'INSERT');
+        }, 6000);
+        return () => { clearInterval(t); D.chatCb[room] = (D.chatCb[room] || []).filter((x) => x !== cb); };
+      },
       async adminOrders(st) { return D.orders.filter(o => st.includes(o.status)); },
       async adminPurchases() { return D.purchases; },
       async setOrder(id, status) { await wait(); D.orders.find(o => o.id === id).status = status; },
