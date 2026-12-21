@@ -1006,46 +1006,54 @@
       .to(kids, { opacity: 1, x: 0, duration: 0.6, ease: 'power3.out', stagger: 0.06 }, '-=0.7');
   }
 
-  // pembuka: kotak kecil isi logo + tulisan GTRY, tombol Masuk ada gelembung naik di dalamnya
+  // pembuka: gulungan titah kerajaan (ringan: tanpa library, cuma transform + clip-path)
   function splash() {
     let seen = false; try { seen = sessionStorage.getItem('gtry-splash') === '1'; } catch (e) {}
     if (seen) { mu.classList.remove('hide'); muIcon(); return; }
     const sp = document.createElement('div');
-    sp.className = 'sp sp4';
-    const bubs = Array.from({ length: 12 }, () => { const s = 4 + Math.random() * 10; return `<i style="left:${Math.random() * 96}%;width:${s}px;height:${s}px;animation-duration:${2.2 + Math.random() * 2.4}s;animation-delay:-${Math.random() * 4}s"></i>`; }).join('');
-    sp.innerHTML = `<div class="silk" aria-hidden="true"><svg viewBox="0 0 800 800" preserveAspectRatio="xMidYMid slice"><path class="s1" d="M-100 620 C 120 380, 300 760, 480 470 S 760 120, 900 260"/><path class="s2" d="M-80 180 C 180 60, 260 420, 520 300 S 820 520, 920 420"/></svg></div>
-      <div class="sp4-box">
-        <img class="sp4-lg" src="logo.jpg" alt="Logo GTRY">
-        <h1 class="sp4-t" aria-label="GTRY">${'GTRY'.split('').map((c) => `<span>${c}</span>`).join('')}</h1>
-        <button class="sl-btn sp4-go" id="spGo"><span class="sp4-bub" aria-hidden="true">${bubs}</span><b>Masuk</b></button>
-      </div>
-      <p class="sp4-tap">Tap untuk melanjutkan</p>`;
+    sp.className = 'scr';
+    sp.innerHTML = `<div class="scr-bg"></div>
+      <div class="scr-dust" aria-hidden="true">${Array.from({ length: 14 }, (_, k) => `<i style="left:${(k * 37) % 100}%;animation-duration:${7 + (k % 5) * 1.6}s;animation-delay:-${((k * 1.3) % 9).toFixed(1)}s"></i>`).join('')}</div>
+      <div class="scr-st"><div class="scr-s" id="scrS">
+        <div class="scr-p"><span class="orn a"></span><span class="orn b"></span><span class="orn c"></span><span class="orn d"></span>
+          <img class="scr-cr" src="logo.jpg" alt="Logo GTRY">
+          <p class="scr-k">TITAH KERAJAAN</p>
+          <h1 class="scr-t">Selamat datang di GTRY</h1>
+          <div class="scr-l"></div>
+          <p class="scr-d">Wahai petualang, gerbang kerajaan telah dibuka. Buka gacha, top up coin, dan jual beli item bersama warga GTRY.</p>
+          <p class="scr-sg">~ Raja GTRY ~</p>
+          <button class="scr-seal" id="spGo" aria-label="Masuk ke web GTRY">MASUK</button>
+        </div>
+        <div class="scr-roll" id="scrRt"></div><div class="scr-roll" id="scrRb"></div>
+        <div class="scr-rod" id="scrT"><i></i></div><div class="scr-rod" id="scrB"><i></i></div>
+        <span class="scr-glow" id="scrG"></span>
+      </div></div>
+      <p class="scr-tap" id="scrTap">TAP UNTUK MEMBUKA</p>`;
     document.body.appendChild(sp);
-    const G = window.gsap && !RM();
-    const box = sp.querySelector('.sp4-box');
-    if (G) gsap.timeline({ delay: 0.1 })
-      .from(box, { scale: 0.7, opacity: 0, filter: 'blur(14px)', duration: 1, ease: 'back.out(1.5)', clearProps: 'filter' })
-      .from('.sp4-lg', { scale: 0.4, rotate: -12, opacity: 0, duration: 0.8, ease: 'back.out(2)' }, 0.35)
-      .from('.sp4-t span', { y: 40, opacity: 0, filter: 'blur(8px)', duration: 0.8, ease: 'expo.out', stagger: 0.08 }, 0.5)
-      .from('.sp4-go', { y: 14, opacity: 0, duration: 0.6, ease: 'power3.out' }, 0.85)
-      .from('.sp4-tap', { opacity: 0, duration: 0.8 }, 1.1)
-      .add(() => gsap.to('.sp4-lg', { y: -6, duration: 1.8, ease: 'sine.inOut', yoyo: true, repeat: -1 }));
-    let gone = false;
-    const enter = () => {
+    const RMo = RM(), S2 = $('scrS'), T = $('scrT'), B = $('scrB'), RT = $('scrRt'), RB = $('scrRb'), G = $('scrG'), tap = $('scrTap');
+    const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    const back = (t) => 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2);
+    const tw = (ms, fn, ef = ease) => new Promise((res) => { if (RMo) { fn(1); return res(); } const t0 = performance.now(); const st = (n) => { const k = Math.min(1, (n - t0) / ms); fn(ef(k)); k < 1 ? requestAnimationFrame(st) : res(); }; requestAnimationFrame(st); });
+    const set = (o) => { const H = S2.clientHeight / 2 - 13; S2.style.setProperty('--open', o); T.style.transform = `translateY(${-H * o}px)`; B.style.transform = `translateY(${H * o}px)`; RT.style.transform = `translateY(${-H * o + 14}px)`; RB.style.transform = `translateY(${H * o - 14}px)`; };
+    set(0);
+    let opened = false, gone = false;
+    tw(700, (k) => { S2.style.transform = `translateY(${(1 - k) * -60}vh) rotate(${(1 - k) * -8}deg)`; }, back).then(() => tap.classList.add('on'));
+    const open = async () => {
+      if (opened) return; opened = true; tap.classList.remove('on');
+      await tw(1100, (k) => { set(k); G.style.opacity = Math.sin(k * Math.PI) * 0.9; G.style.transform = `scale(${1 + k * 40})`; });
+      S2.classList.add('op');
+      [...S2.querySelectorAll('.scr-p > :not(.orn)')].forEach((el, i) => { el.style.transitionDelay = (i * 0.08) + 's'; });
+    };
+    const enter = async () => {
       if (gone) return; gone = true;
       try { sessionStorage.setItem('gtry-splash', '1'); } catch (e) {}
       mu.classList.remove('hide'); playMusic();
-      if (!G) { sp.remove(); return; }
-      gsap.killTweensOf('.sp4-lg');
-      gsap.timeline({ onComplete: () => sp.remove() })
-        .to('.sp4-go', { scale: 0.92, duration: 0.12, yoyo: true, repeat: 1 })
-        .to('.sp4-tap', { opacity: 0, duration: 0.2 }, 0)
-        .to('.sp4-lg,.sp4-t span', { y: -30, opacity: 0, filter: 'blur(6px)', duration: 0.45, stagger: 0.04, ease: 'power2.in' }, 0.1)
-        .to(box, { scale: 0.85, opacity: 0, filter: 'blur(10px)', duration: 0.55, ease: 'power3.in' }, 0.3)
-        .to(sp, { opacity: 0, duration: 0.45 }, 0.65);
+      S2.classList.remove('op');
+      await tw(600, (k) => set(1 - k));
+      await tw(420, (k) => { S2.style.transform = `translateY(${-k * 70}vh) scale(${1 - k * 0.3})`; sp.style.opacity = 1 - k; });
+      sp.remove();
     };
-    $('spGo').onclick = (e) => { e.stopPropagation(); enter(); };
-    sp.addEventListener('click', enter);
+    sp.addEventListener('click', (e) => { if (e.target.closest('#spGo')) return enter(); if (!opened) open(); });
   }
 
   // PWA: install ke HP
@@ -2008,6 +2016,7 @@
   }
 
   // ================================================================ LOCK & MATA UANG
+  const mkPic = (l, n) => l && l.image_url ? `<img class="mk-ph" src="${esc(l.image_url)}" alt="${esc(l.item_name || '')}" loading="lazy">` : itImg(l ? l.item_name : '', n);
   const LOCK_PX = '<svg viewBox="0 0 12 12" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="M4 1h4v1H4zM3 2h1v2H3zM8 2h1v2H8zM2 4h8v7H2z"/><path d="M5 6h2v2H5zM5.5 8h1v1h-1z" fill="#000"/></svg>';
   function lockOf(id) {
     id = Number(id);
@@ -2106,7 +2115,7 @@
       <div class="mk-g">${list.map((l) => {
         const pp = S.pp[l.seller_id];
         return `<button class="mk-c" data-mk="${l.id}">
-          <span class="mk-i">${itImg(l.item_name, 44)}<span class="mk-q">x${nf(l.stock)}</span></span>
+          <span class="mk-i">${mkPic(l, 44)}<span class="mk-q">x${nf(l.stock)}</span></span>
           <b class="mk-n">${esc(l.item_name)}</b>
           <span class="mk-sl">${esc(l.seller_name || pp?.username || '-')}${roleChips(pp, { short: true })}</span>
           <span class="mk-p">${curIcon(l.currency_item_id, 16)}<b>${nf(l.price)}</b><small>/ item</small></span></button>`;
@@ -2122,7 +2131,7 @@
     let qty = 1;
     const s = openSheet(`
       <div style="padding:28px 18px 18px;display:flex;flex-direction:column;gap:14px">
-        <div class="row" style="gap:14px"><span class="mk-i" style="width:72px;height:72px">${itImg(l.item_name, 52)}</span>
+        <div class="row" style="gap:14px"><span class="mk-i" style="width:72px;height:72px">${mkPic(l, 52)}</span>
           <div style="flex:1;min-width:0"><b style="font:800 20px Outfit,sans-serif">${esc(l.item_name)}</b><br><span class="note">ID ${esc(l.item_id)} · stok ${nf(l.stock)}</span></div>
           <button class="ib" data-close aria-label="Tutup">${ic('x', '#fff', 18)}</button></div>
         <div class="row" style="gap:10px">${avatar(pp?.avatar_url, l.seller_name, 34)}<span style="flex:1;min-width:0"><b>${esc(l.seller_name || '-')}</b><br>${roleChips(pp)}</span></div>
@@ -2158,12 +2167,12 @@
   async function marketSell(v, head) {
     if (!S.session) { v.innerHTML = head + `<div class="card pad empty">Masuk dulu buat jualan.<br><br><a class="btn s" href="#/login">Masuk</a></div>`; return; }
     const linked = !!S.profile?.game_user_id;
-    let cur = MARKET_CUR()[0];
+    let cur = MARKET_CUR()[0], photo = null;
     v.innerHTML = head + `
       ${linked ? '' : `<a class="bar" href="#/sambung">${ic('link', '#ffb02e')}<span>Sambungkan akun game kamu dulu biar bisa jualan. <b>Sambungkan</b></span></a>`}
       <form class="card pad" id="slF" style="display:flex;flex-direction:column;gap:12px">
-        <div class="row" style="gap:12px"><span class="mk-i" id="slImg" style="width:64px;height:64px;flex:none">${LOCK_PX}</span>
-          <div style="flex:1;min-width:0"><b id="slName" style="font:700 16px Outfit,sans-serif">Masukin ID item</b><br><span class="note" id="slHint">Nama item muncul otomatis</span></div></div>
+        <div class="row" style="gap:12px"><label class="mk-pick" title="Pasang foto item"><span class="mk-i" id="slImg" style="width:72px;height:72px;flex:none">${LOCK_PX}</span><span class="mk-cam">${ic('cam', '#fff', 14)}</span><input type="file" id="slPh" accept="image/*" hidden></label>
+          <div style="flex:1;min-width:0"><b id="slName" style="font:700 16px Outfit,sans-serif">Masukin ID item</b><br><span class="note" id="slHint">Nama item muncul otomatis</span><br><button type="button" class="mk-phb" id="slPhB">${ic('cam', null, 14)} Pasang foto item</button> <button type="button" class="mk-phx" id="slPhX" hidden>Hapus foto</button></div></div>
         <label class="lbl">ID item<input class="inp" id="slId" type="number" min="1" inputmode="numeric" required placeholder="Contoh: 9124"></label>
         <div class="row"><label class="lbl" style="flex:1">Jumlah stok<input class="inp" id="slAmt" type="number" min="1" max="200" value="1" required></label>
           <label class="lbl" style="flex:1">Harga per item<input class="inp" id="slPrice" type="number" min="1" required placeholder="0"></label></div>
@@ -2181,21 +2190,39 @@
     $('slId').oninput = () => {
       clearTimeout(tm);
       const id = Number($('slId').value);
-      if (!id) { $('slName').textContent = 'Masukin ID item'; $('slImg').innerHTML = LOCK_PX; return; }
+      if (!id) { $('slName').textContent = 'Masukin ID item'; if (!photo) $('slImg').innerHTML = LOCK_PX; return; }
       tm = setTimeout(async () => {
         const nm = await API.itemName(id).catch(() => null);
         if (Number($('slId').value) !== id) return;
         $('slName').textContent = nm || 'Item #' + id;
         $('slHint').textContent = nm ? 'ID ' + id : 'Nama belum ada di database (/webitems), tetap bisa dijual';
-        $('slImg').innerHTML = nm ? itImg(nm, 46) : LOCK_PX; hydrateWiki($('slImg'));
+        if (!photo) { $('slImg').innerHTML = nm ? itImg(nm, 46) : LOCK_PX; hydrateWiki($('slImg')); }
       }, 350);
     };
     $('slAmt').oninput = upd; $('slPrice').oninput = upd;
+    // foto item: dikecilin dulu di HP (maks 640px, JPEG) biar upload cepat & hemat kuota
+    const shrink = (file) => new Promise((res, rej) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => { const k = Math.min(1, 640 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        c.toBlob((b) => b ? res(new File([b], 'item.jpg', { type: 'image/jpeg' })) : rej(new Error('Foto gagal diproses')), 'image/jpeg', 0.82); };
+      img.onerror = () => rej(new Error('File itu bukan gambar')); img.src = url;
+    });
+    $('slPhB').onclick = () => $('slPh').click();
+    $('slPh').onchange = async () => {
+      const f = $('slPh').files[0]; $('slPh').value = ''; if (!f) return;
+      if (!/^image\//.test(f.type)) return toast('Pilih file gambar ya');
+      try { photo = await shrink(f); } catch (er) { return toast(er.message); }
+      $('slImg').innerHTML = `<img class="mk-ph" src="${URL.createObjectURL(photo)}" alt="Foto item">`;
+      $('slPhB').innerHTML = `${ic('cam', null, 14)} Ganti foto`; $('slPhX').hidden = false;
+    };
+    $('slPhX').onclick = () => { photo = null; $('slPhX').hidden = true; $('slPhB').innerHTML = `${ic('cam', null, 14)} Pasang foto item`; $('slId').oninput(); };
     $('slCur').onclick = (e) => { const b = e.target.closest('[data-c]'); if (!b) return; cur = Number(b.dataset.c); $('slCur').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); upd(); };
     $('slF').onsubmit = async (e) => {
       e.preventDefault();
       await busy($('slF').querySelector('[type=submit]'), async () => {
-        await API.marketCreate(Number($('slId').value), Number($('slAmt').value), Number($('slPrice').value), cur, $('slDesc').value.trim());
+        const img = photo ? await API.marketPhoto(photo) : null;
+        await API.marketCreate(Number($('slId').value), Number($('slAmt').value), Number($('slPrice').value), cur, $('slDesc').value.trim(), img);
         toast('Jualan dipasang, segera login ke game ya');
         location.hash = '#/market?tab=saya';
       });
@@ -2206,7 +2233,7 @@
     const list = arr(await API.myListings());
     v.innerHTML = head + `
       <section class="card"><div class="cb" style="padding-top:4px;padding-bottom:4px">${list.map((l) => `<div class="li">
-        <span class="mk-i" style="width:46px;height:46px;flex:none">${itImg(l.item_name, 32)}</span>
+        <span class="mk-i" style="width:46px;height:46px;flex:none">${mkPic(l, 32)}</span>
         <span class="t"><b>${esc(l.item_name)}</b><small class="row" style="gap:6px">${curIcon(l.currency_item_id, 14)}${nf(l.price)} / item · ${l.status === 'active' ? 'sisa ' + nf(l.stock) + ' dari ' + nf(l.amount) : nf(l.amount) + ' item'}</small>
           ${stChip(LST[l.status] || [l.status, 's-x'])}${l.note && ['rejected', 'cancelled'].includes(l.status) ? `<small style="color:#888">${esc(l.note)}</small>` : ''}</span>
         ${['pending', 'active'].includes(l.status) ? `<button class="btn s o" data-cx="${l.id}">Batal</button>` : ''}</div>`).join('') || '<p class="empty">Kamu belum pernah jualan. <a href="#/market?tab=jual" style="text-decoration:underline">Jual item</a></p>'}</div></section>

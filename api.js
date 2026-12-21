@@ -125,7 +125,8 @@
         const id = await uid();
         const r = await sb.from('market_trades').select('*').or('buyer_id.eq.' + id + ',seller_id.eq.' + id).order('id', { ascending: false }).limit(40); fail(r.error); return r.data;
       },
-      async marketCreate(item, amount, price, cur, desc) { const r = await sb.rpc('market_create', { p_item: item, p_amount: amount, p_price: price, p_currency: cur, p_desc: desc || null }); fail(r.error); return r.data; },
+      async marketPhoto(file) { return this.upload(file, 'market/' + (await uid())); },
+      async marketCreate(item, amount, price, cur, desc, image) { const r = await sb.rpc('market_create', { p_item: item, p_amount: amount, p_price: price, p_currency: cur, p_desc: desc || null, p_image: image || null }); fail(r.error); return r.data; },
       async marketCancel(id) { fail((await sb.rpc('market_cancel', { p_id: id })).error); },
       async marketBuy(id, qty) { const r = await sb.rpc('market_buy', { p_id: id, p_qty: qty }); fail(r.error); return r.data; },
       // chat
@@ -346,7 +347,8 @@
       async listing(id) { return D.lists.find((l) => l.id === id) || null; },
       async myListings() { return D.lists.filter((l) => l.seller_id === 'demo').sort((a, b) => b.id - a.id); },
       async myTrades() { return D.trades.filter((t) => t.buyer_id === 'demo' || t.seller_id === 'demo').sort((a, b) => b.id - a.id); },
-      async marketCreate(item, amount, price, cur, desc) {
+      async marketPhoto(file) { await wait(); return URL.createObjectURL(file); },
+      async marketCreate(item, amount, price, cur, desc, image) {
         await wait();
         if (!D.profile.game_user_id) throw new Error('Sambungkan akun game kamu dulu (menu Akun)');
         if (![0, 7188, 8470].includes(cur)) throw new Error('Bayaran cuma bisa Coin, BGL, atau PGL');
@@ -354,7 +356,7 @@
         if ([242, 1796, 7188, 8470].includes(item)) throw new Error('Lock nggak bisa dijual di market');
         if (!(amount >= 1 && amount <= 200)) throw new Error('Jumlah stok 1 sampai 200');
         if (!(price >= 1)) throw new Error('Harga nggak valid');
-        const l = { id: ++nextId, seller_id: 'demo', seller_game_id: 77, seller_name: 'JAD', item_id: item, item_name: D.names[item] || 'Item #' + item, amount, stock: 0, price, currency_item_id: cur, description: desc || null, status: 'pending', created_at: new Date().toISOString() };
+        const l = { id: ++nextId, seller_id: 'demo', seller_game_id: 77, seller_name: 'JAD', item_id: item, item_name: D.names[item] || 'Item #' + item, amount, stock: 0, price, currency_item_id: cur, description: desc || null, image_url: image || null, status: 'pending', created_at: new Date().toISOString() };
         D.lists.push(l);
         notif('wait', 'Item kamu sedang diproses', amount + ' ' + l.item_name + ' lagi nunggu dicek. Segera login ke game biar prosesnya lebih cepat ya!', '#/market?tab=saya');
         setTimeout(() => { l.status = 'processing'; }, 3000);

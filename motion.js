@@ -5,7 +5,9 @@
   let lenis = null;
   if (ok) {
     gsap.registerPlugin(ScrollTrigger);
-    if (window.Lenis) {
+    // HP / layar sentuh: pakai scroll bawaan, lebih ringan dan nggak nge-lag
+    const touch = matchMedia('(pointer: coarse)').matches;
+    if (window.Lenis && !touch) {
       lenis = new Lenis({ lerp: 0.1, wheelMultiplier: 1, touchMultiplier: 1.4, prevent: (n) => !!(n.closest && n.closest('#modal,.sheet,.drawer,.evs,.tabs,.car')) });
       lenis.on('scroll', ScrollTrigger.update);
       gsap.ticker.add((t) => lenis.raf(t * 1000));
